@@ -1,6 +1,7 @@
 package com.factory.orderaudit.sales;
 
 import com.factory.orderaudit.product.Product;
+import com.factory.orderaudit.product.ProductPackSize;
 import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -26,6 +27,13 @@ public class SalesOrderItem {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "product_id", nullable = false)
     private Product product;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "pack_size_id")
+    private ProductPackSize packSize;
+
+    @Column(name = "pack_label", length = 60)
+    private String packLabel;
 
     @Column(nullable = false, precision = 14, scale = 4)
     private BigDecimal quantity;

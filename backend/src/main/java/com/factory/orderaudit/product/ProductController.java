@@ -49,6 +49,21 @@ public class ProductController {
         return ApiResponse.ok("Product price added", null);
     }
 
+    @GetMapping("/products/{id}/pack-sizes")
+    public ApiResponse<List<ProductPackSizeDto>> listPackSizes(@PathVariable Long id) {
+        return ApiResponse.ok(productService.listPackSizes(id));
+    }
+
+    @PostMapping("/products/{id}/pack-sizes")
+    @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasRole('ADMIN')")
+    public ApiResponse<ProductPackSizeDto> addPackSize(
+            @PathVariable Long id,
+            @Valid @RequestBody CreatePackSizeRequest request
+    ) {
+        return ApiResponse.ok("Pack size added", productService.addPackSize(id, request));
+    }
+
     @GetMapping("/units")
     public ApiResponse<List<UnitDto>> listUnits() {
         return ApiResponse.ok(productService.listUnits());

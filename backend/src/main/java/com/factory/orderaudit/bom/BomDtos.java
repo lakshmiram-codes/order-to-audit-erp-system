@@ -16,7 +16,8 @@ public class BomDtos {
     public record BomItemRequest(
             @NotNull Long inventoryItemId,
             @NotNull @DecimalMin("0.0001") BigDecimal standardQty,
-            @NotBlank String unitCode
+            @NotBlank String unitCode,
+            PackagingRule packagingRule
     ) {}
 
     public record CreateBomRequest(
@@ -37,7 +38,8 @@ public class BomDtos {
             String itemName,
             InventoryItemType itemRole,
             BigDecimal standardQty,
-            String unitCode
+            String unitCode,
+            PackagingRule packagingRule
     ) {
         public static BomItemDto from(BomItem bi) {
             return new BomItemDto(
@@ -47,7 +49,8 @@ public class BomDtos {
                     bi.getInventoryItem().getName(),
                     bi.getItemRole(),
                     bi.getStandardQty(),
-                    bi.getUnitCode()
+                    bi.getUnitCode(),
+                    bi.getPackagingRule()
             );
         }
     }

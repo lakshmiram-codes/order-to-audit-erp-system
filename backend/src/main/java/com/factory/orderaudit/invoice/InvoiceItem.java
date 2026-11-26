@@ -1,6 +1,7 @@
 package com.factory.orderaudit.invoice;
 
 import com.factory.orderaudit.product.Product;
+import com.factory.orderaudit.product.ProductPackSize;
 import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -26,6 +27,10 @@ public class InvoiceItem {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "product_id", nullable = false)
     private Product product;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "pack_size_id")
+    private ProductPackSize packSize;
 
     @Column(name = "hsn_code", nullable = false, length = 20)
     private String hsnCode;

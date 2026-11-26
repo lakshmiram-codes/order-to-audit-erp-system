@@ -1,5 +1,6 @@
 package com.factory.orderaudit.product;
 
+import com.factory.orderaudit.audit.AuditService;
 import com.factory.orderaudit.exception.BusinessException;
 import com.factory.orderaudit.exception.ResourceNotFoundException;
 import com.factory.orderaudit.inventory.*;
@@ -18,15 +19,17 @@ import static com.factory.orderaudit.product.ProductDtos.*;
 public class ProductService {
 
     private final ProductRepository productRepository;
+    private final ProductPackSizeRepository packSizeRepository;
     private final ProductPriceRepository productPriceRepository;
     private final UnitOfMeasureRepository unitRepository;
     private final InventoryItemRepository inventoryItemRepository;
     private final InventoryService inventoryService;
+    private final AuditService auditService;
 
     @Transactional(readOnly = true)
     public List<ProductDto> listProducts() {
         return productRepository.findAll().stream()
-                .map(p -> ProductDto.from(p, inventoryService.getAvailableStockForProduct(p.getId())))
+                .map(this::toProductDto)
                 .toList();
     }
 
@@ -38,8 +41,23 @@ public class ProductService {
 
     @Transactional(readOnly = true)
     public ProductDto getDtoById(Long id) {
-        Product p = getById(id);
-        return ProductDto.from(p, inventoryService.getAvailableStockForProduct(p.getId()));
+        return toProductDto(getById(id));
+    }
+
+    @Transactional(readOnly = true)
+    public List<ProductPackSizeDto> listPackSizes(Long productId) {
+        getById(productId);
+        return packSizeRepository.findByProductIdAndActiveTrue(productId).stream()
+                .map(ps -> new ProductPackSizeDto(
+                        ps.getId(),
+                        productId,
+                        ps.getPackLabel(),
+                        ps.getNetWeightGrams(),
+                        ps.getPacketsPerCarton(),
+                        ps.getSellingPrice(),
+                        inventoryService.getAvailableStockForPackSize(productId, ps.getId()),
+                        ps.isActive()
+                )).toList();
     }
 
     @Transactional
@@ -64,6 +82,17 @@ public class ProductService {
         p.setActive(true);
         Product saved = productRepository.save(p);
 
+        ProductPackSize defaultPack = new ProductPackSize();
+        defaultPack.setProduct(saved);
+        defaultPack.setPackLabel(saved.getPackWeightGrams() != null
+                ? saved.getPackWeightGrams().stripTrailingZeros().toPlainString() + " g"
+                : "Standard");
+        defaultPack.setNetWeightGrams(saved.getPackWeightGrams() != null ? saved.getPackWeightGrams() : new BigDecimal("200"));
+        defaultPack.setPacketsPerCarton(saved.getPacketsPerCarton());
+        defaultPack.setSellingPrice(saved.getBaseSellingPrice());
+        defaultPack.setActive(true);
+        defaultPack = packSizeRepository.save(defaultPack);
+
         InventoryItem fgItem = new InventoryItem();
         fgItem.setCode("FG-" + saved.getSku());
         fgItem.setName(saved.getName());
@@ -71,10 +100,62 @@ public class ProductService {
         fgItem.setUnitCode(saved.getUnitCode());
         fgItem.setReorderLevel(new BigDecimal("20"));
         fgItem.setProduct(saved);
+        fgItem.setPackSize(defaultPack);
         InventoryItem savedItem = inventoryItemRepository.save(fgItem);
         inventoryService.ensureBalanceExists(savedItem);
 
-        return ProductDto.from(saved, BigDecimal.ZERO);
+        return toProductDto(saved);
+    }
+
+    @Transactional
+    public ProductPackSizeDto addPackSize(Long productId, CreatePackSizeRequest req) {
+        Product product = getById(productId);
+        String label = req.packLabel().trim();
+        boolean duplicate = packSizeRepository.findByProductIdAndActiveTrue(productId).stream()
+                .anyMatch(ps -> ps.getPackLabel().equalsIgnoreCase(label));
+        if (duplicate) {
+            throw new BusinessException("Pack size already exists for product: " + label);
+        }
+
+        ProductPackSize ps = new ProductPackSize();
+        ps.setProduct(product);
+        ps.setPackLabel(label);
+        ps.setNetWeightGrams(req.netWeightGrams());
+        ps.setPacketsPerCarton(req.packetsPerCarton() != null ? req.packetsPerCarton() : product.getPacketsPerCarton());
+        ps.setSellingPrice(req.sellingPrice());
+        ps.setActive(true);
+        ProductPackSize savedPack = packSizeRepository.save(ps);
+
+        String slug = label.toUpperCase().replaceAll("[^A-Z0-9]+", "");
+        String invCode = "FG-" + product.getSku() + "-" + slug;
+        if (inventoryItemRepository.findByCode(invCode).isPresent()) {
+            invCode = invCode + "-" + savedPack.getId();
+        }
+
+        InventoryItem fgItem = new InventoryItem();
+        fgItem.setCode(invCode);
+        fgItem.setName(product.getName() + " (" + label + ")");
+        fgItem.setItemType(InventoryItemType.FINISHED_GOOD);
+        fgItem.setUnitCode(product.getUnitCode());
+        fgItem.setReorderLevel(new BigDecimal("20"));
+        fgItem.setProduct(product);
+        fgItem.setPackSize(savedPack);
+        InventoryItem savedItem = inventoryItemRepository.save(fgItem);
+        inventoryService.ensureBalanceExists(savedItem);
+
+        auditService.log("PRODUCT_PACK_SIZE", savedPack.getId(), "CREATED",
+                "Added pack size " + label + " for " + product.getName() + " price=" + savedPack.getSellingPrice());
+
+        return new ProductPackSizeDto(
+                savedPack.getId(),
+                productId,
+                savedPack.getPackLabel(),
+                savedPack.getNetWeightGrams(),
+                savedPack.getPacketsPerCarton(),
+                savedPack.getSellingPrice(),
+                BigDecimal.ZERO,
+                savedPack.isActive()
+        );
     }
 
     @Transactional
@@ -94,7 +175,7 @@ public class ProductService {
         }
         p.setUpdatedAt(OffsetDateTime.now());
         Product saved = productRepository.save(p);
-        return ProductDto.from(saved, inventoryService.getAvailableStockForProduct(saved.getId()));
+        return toProductDto(saved);
     }
 
     @Transactional
@@ -115,5 +196,20 @@ public class ProductService {
         return unitRepository.findAll().stream()
                 .map(u -> new UnitDto(u.getCode(), u.getName(), u.getCategory(), u.getBaseUnitCode(), u.getConversionToBase()))
                 .toList();
+    }
+
+    private ProductDto toProductDto(Product p) {
+        List<ProductPackSizeDto> packDtos = packSizeRepository.findByProductIdAndActiveTrue(p.getId()).stream()
+                .map(ps -> new ProductPackSizeDto(
+                        ps.getId(),
+                        p.getId(),
+                        ps.getPackLabel(),
+                        ps.getNetWeightGrams(),
+                        ps.getPacketsPerCarton(),
+                        ps.getSellingPrice(),
+                        inventoryService.getAvailableStockForPackSize(p.getId(), ps.getId()),
+                        ps.isActive()
+                )).toList();
+        return ProductDto.from(p, inventoryService.getAvailableStockForProduct(p.getId()), packDtos);
     }
 }

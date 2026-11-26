@@ -1,5 +1,6 @@
 package com.factory.orderaudit.production;
 
+import com.factory.orderaudit.bom.PackagingRule;
 import com.factory.orderaudit.costing.CostingService;
 import com.factory.orderaudit.inventory.InventoryItemType;
 import jakarta.validation.Valid;
@@ -18,6 +19,7 @@ public class ProductionDtos {
     public record CreateProductionRunRequest(
             @NotNull Long productId,
             Long bomId,
+            Long packSizeId,
             @NotNull @DecimalMin("0.01") BigDecimal batchSize,
             LocalDate productionDate,
             String notes
@@ -34,6 +36,13 @@ public class ProductionDtos {
             @NotEmpty @Valid List<MaterialIssueItemRequest> items
     ) {}
 
+    public record PackagingUsageRequest(
+            @NotNull Long inventoryItemId,
+            @NotNull @DecimalMin("0.0000") BigDecimal usedQty,
+            @DecimalMin("0.0000") BigDecimal damagedQty,
+            String unitCode
+    ) {}
+
     public record RecordOutputRequest(
             @NotNull @DecimalMin("0.0001") BigDecimal goodOutputQty,
             @DecimalMin("0.0000") BigDecimal damagedOutputQty,
@@ -42,6 +51,7 @@ public class ProductionDtos {
             @DecimalMin("0.0000") BigDecimal cartonsUsed,
             Long pouchInventoryItemId,
             Long cartonInventoryItemId,
+            @Valid List<PackagingUsageRequest> packagingUsages,
             String remarks
     ) {}
 
@@ -57,6 +67,7 @@ public class ProductionDtos {
             String itemCode,
             String itemName,
             InventoryItemType itemRole,
+            PackagingRule packagingRule,
             BigDecimal plannedQty,
             BigDecimal issuedQty,
             BigDecimal wastageQty,
@@ -87,6 +98,8 @@ public class ProductionDtos {
             String runNumber,
             Long productId,
             String productName,
+            Long packSizeId,
+            String packLabel,
             Long bomId,
             int bomVersion,
             BigDecimal batchSize,

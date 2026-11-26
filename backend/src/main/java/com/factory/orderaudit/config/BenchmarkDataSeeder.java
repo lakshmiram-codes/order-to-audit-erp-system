@@ -3,6 +3,7 @@ package com.factory.orderaudit.config;
 import com.factory.orderaudit.bom.BillOfMaterials;
 import com.factory.orderaudit.bom.BomItem;
 import com.factory.orderaudit.bom.BomRepository;
+import com.factory.orderaudit.bom.PackagingRule;
 import com.factory.orderaudit.customer.Customer;
 import com.factory.orderaudit.customer.CustomerAddress;
 import com.factory.orderaudit.customer.CustomerAddressRepository;
@@ -17,6 +18,7 @@ import com.factory.orderaudit.user.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
+import org.springframework.context.annotation.Profile;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,6 +27,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 
 @Component
+@Profile({"dev", "demo", "test"})
 @Order(2)
 @RequiredArgsConstructor
 public class BenchmarkDataSeeder implements ApplicationRunner {
@@ -96,7 +99,7 @@ public class BenchmarkDataSeeder implements ApplicationRunner {
         pack200.setNetWeightGrams(new BigDecimal("200.000"));
         pack200.setPacketsPerCarton(20);
         pack200.setSellingPrice(new BigDecimal("50.00"));
-        packSizeRepository.save(pack200);
+        pack200 = packSizeRepository.save(pack200);
 
         // Finished Good Inventory Item + Opening 50 packets
         InventoryItem fgMurukku = new InventoryItem();
@@ -106,6 +109,7 @@ public class BenchmarkDataSeeder implements ApplicationRunner {
         fgMurukku.setUnitCode("packet");
         fgMurukku.setReorderLevel(new BigDecimal("30.0000"));
         fgMurukku.setProduct(murukku);
+        fgMurukku.setPackSize(pack200);
         fgMurukku = inventoryItemRepository.save(fgMurukku);
         inventoryService.ensureBalanceExists(fgMurukku);
         inventoryService.recordReceipt(
@@ -138,11 +142,11 @@ public class BenchmarkDataSeeder implements ApplicationRunner {
         bom.setNotes("Section 5 benchmark recipe: 1 batch = 200 packets");
         bom.setCreatedBy(admin);
 
-        addBomItem(bom, flour, new BigDecimal("40.0000"), "kg");
-        addBomItem(bom, oil, new BigDecimal("10.0000"), "litre");
-        addBomItem(bom, spice, new BigDecimal("1.2000"), "kg");
-        addBomItem(bom, pouch, new BigDecimal("200.0000"), "piece");
-        addBomItem(bom, carton, new BigDecimal("10.0000"), "piece");
+        addBomItem(bom, flour, new BigDecimal("40.0000"), "kg", PackagingRule.BOM_PROPORTIONAL);
+        addBomItem(bom, oil, new BigDecimal("10.0000"), "litre", PackagingRule.BOM_PROPORTIONAL);
+        addBomItem(bom, spice, new BigDecimal("1.2000"), "kg", PackagingRule.BOM_PROPORTIONAL);
+        addBomItem(bom, pouch, new BigDecimal("200.0000"), "piece", PackagingRule.UNIT_PACK);
+        addBomItem(bom, carton, new BigDecimal("10.0000"), "piece", PackagingRule.OUTER_CARTON);
         bomRepository.save(bom);
     }
 
@@ -196,13 +200,14 @@ public class BenchmarkDataSeeder implements ApplicationRunner {
         return saved;
     }
 
-    private void addBomItem(BillOfMaterials bom, InventoryItem item, BigDecimal qty, String unit) {
+    private void addBomItem(BillOfMaterials bom, InventoryItem item, BigDecimal qty, String unit, PackagingRule rule) {
         BomItem bi = new BomItem();
         bi.setBom(bom);
         bi.setInventoryItem(item);
         bi.setItemRole(item.getItemType());
         bi.setStandardQty(qty);
         bi.setUnitCode(unit);
+        bi.setPackagingRule(rule);
         bom.getItems().add(bi);
     }
 }

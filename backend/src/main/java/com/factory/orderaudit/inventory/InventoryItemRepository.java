@@ -7,7 +7,21 @@ import java.util.Optional;
 
 public interface InventoryItemRepository extends JpaRepository<InventoryItem, Long> {
     Optional<InventoryItem> findByCode(String code);
-    Optional<InventoryItem> findByProductId(Long productId);
+    Optional<InventoryItem> findByPackSizeId(Long packSizeId);
+    Optional<InventoryItem> findFirstByProductIdAndPackSizeIsNull(Long productId);
+    Optional<InventoryItem> findFirstByProductIdOrderByIdAsc(Long productId);
+    List<InventoryItem> findByProductIdOrderByIdAsc(Long productId);
     List<InventoryItem> findByItemTypeOrderByNameAsc(InventoryItemType itemType);
     List<InventoryItem> findAllByOrderByItemTypeAscNameAsc();
+
+    default Optional<InventoryItem> resolveFinishedGoodItem(Long productId, Long packSizeId) {
+        if (packSizeId != null) {
+            Optional<InventoryItem> byPack = findByPackSizeId(packSizeId);
+            if (byPack.isPresent()) {
+                return byPack;
+            }
+        }
+        return findFirstByProductIdAndPackSizeIsNull(productId)
+                .or(() -> findFirstByProductIdOrderByIdAsc(productId));
+    }
 }

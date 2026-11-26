@@ -31,6 +31,7 @@ public class InvoiceDtos {
     public record InvoiceItemDto(
             Long id,
             Long productId,
+            Long packSizeId,
             String hsnCode,
             String description,
             BigDecimal quantity,
@@ -47,6 +48,7 @@ public class InvoiceDtos {
             return new InvoiceItemDto(
                     ii.getId(),
                     ii.getProduct().getId(),
+                    ii.getPackSize() != null ? ii.getPackSize().getId() : null,
                     ii.getHsnCode(),
                     ii.getDescription(),
                     ii.getQuantity(),

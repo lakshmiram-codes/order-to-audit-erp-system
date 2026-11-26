@@ -7,8 +7,27 @@ import jakarta.validation.constraints.NotNull;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.List;
 
 public class ProductDtos {
+
+    public record ProductPackSizeDto(
+            Long id,
+            Long productId,
+            String packLabel,
+            BigDecimal netWeightGrams,
+            int packetsPerCarton,
+            BigDecimal sellingPrice,
+            BigDecimal availableStock,
+            boolean active
+    ) {}
+
+    public record CreatePackSizeRequest(
+            @NotBlank String packLabel,
+            @NotNull @DecimalMin("0.01") BigDecimal netWeightGrams,
+            @Min(1) Integer packetsPerCarton,
+            @NotNull @DecimalMin("0.01") BigDecimal sellingPrice
+    ) {}
 
     public record ProductDto(
             Long id,
@@ -22,9 +41,14 @@ public class ProductDtos {
             BigDecimal packWeightGrams,
             int packetsPerCarton,
             BigDecimal availableStock,
-            boolean active
+            boolean active,
+            List<ProductPackSizeDto> packSizes
     ) {
         public static ProductDto from(Product p, BigDecimal availableStock) {
+            return from(p, availableStock, List.of());
+        }
+
+        public static ProductDto from(Product p, BigDecimal availableStock, List<ProductPackSizeDto> packSizes) {
             return new ProductDto(
                     p.getId(),
                     p.getSku(),
@@ -37,7 +61,8 @@ public class ProductDtos {
                     p.getPackWeightGrams(),
                     p.getPacketsPerCarton(),
                     availableStock,
-                    p.isActive()
+                    p.isActive(),
+                    packSizes
             );
         }
     }

@@ -12,13 +12,15 @@ export default function ProductionRunsPage() {
   const [runs, setRuns] = useState<ProductionRun[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [productId, setProductId] = useState<number>(0);
+  const [packSizeId, setPackSizeId] = useState<number | ''>('');
   const [batchSize, setBatchSize] = useState('1');
   const [notes, setNotes] = useState('');
 
-  // Issue materials inputs per run
+  // Issue raw materials inputs per run
   const [issueQtyMap, setIssueQtyMap] = useState<Record<string, string>>({});
-  // Output inputs per run
-  const [outputMap, setOutputMap] = useState<Record<number, { good: string; damagedPouch: string; cartons: string; rawWaste: string }>>({});
+  // Good output + dynamic BOM packaging inputs per run
+  const [goodOutputMap, setGoodOutputMap] = useState<Record<number, string>>({});
+  const [pkgUsageMap, setPkgUsageMap] = useState<Record<string, { used: string; damaged: string }>>({});
   // Expense inputs per run
   const [expenseMap, setExpenseMap] = useState<Record<number, { type: string; desc: string; amount: string }>>({});
 
@@ -36,21 +38,33 @@ export default function ProductionRunsPage() {
       setRuns(runsRes.data.data);
       setProducts(prodRes.data.data);
       if (prodRes.data.data.length > 0 && productId === 0) {
-        setProductId(prodRes.data.data[0].id);
+        const first = prodRes.data.data[0];
+        setProductId(first.id);
+        setPackSizeId(first.packSizes?.[0]?.id ?? '');
       }
 
       const initQty: Record<string, string> = {};
-      const initOut: Record<number, { good: string; damagedPouch: string; cartons: string; rawWaste: string }> = {};
+      const initGood: Record<number, string> = {};
+      const initPkg: Record<string, { used: string; damaged: string }> = {};
       const initExp: Record<number, { type: string; desc: string; amount: string }> = {};
+
       for (const r of runsRes.data.data) {
+        initGood[r.id] = String(r.expectedOutputQty);
         for (const mi of r.materialIssues) {
-          initQty[`${r.id}_${mi.inventoryItemId}`] = String(mi.issuedQty > 0 ? mi.issuedQty : mi.plannedQty);
+          const key = `${r.id}_${mi.inventoryItemId}`;
+          initQty[key] = String(mi.issuedQty > 0 ? mi.issuedQty : mi.plannedQty);
+          if (mi.itemRole === 'PACKAGING_MATERIAL') {
+            initPkg[key] = {
+              used: String(mi.issuedQty > 0 ? mi.issuedQty - mi.wastageQty : mi.plannedQty),
+              damaged: String(mi.wastageQty || 0),
+            };
+          }
         }
-        initOut[r.id] = { good: String(r.expectedOutputQty), damagedPouch: '0', cartons: '10', rawWaste: '0' };
         initExp[r.id] = { type: 'LABOUR', desc: 'Shift labour', amount: '' };
       }
       setIssueQtyMap((prev) => ({ ...initQty, ...prev }));
-      setOutputMap((prev) => ({ ...initOut, ...prev }));
+      setGoodOutputMap((prev) => ({ ...initGood, ...prev }));
+      setPkgUsageMap((prev) => ({ ...initPkg, ...prev }));
       setExpenseMap((prev) => ({ ...initExp, ...prev }));
     } catch (err) {
       setError(extractErrorMessage(err));
@@ -63,6 +77,8 @@ export default function ProductionRunsPage() {
     load();
   }, []);
 
+  const selectedProduct = products.find((p) => p.id === productId);
+
   const handleCreateRun = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -70,6 +86,7 @@ export default function ProductionRunsPage() {
     try {
       const res = await api.post<ApiResponse<ProductionRun>>('/production-runs', {
         productId,
+        packSizeId: packSizeId ? Number(packSizeId) : null,
         batchSize: Number(batchSize),
         notes,
       });
@@ -104,13 +121,22 @@ export default function ProductionRunsPage() {
   const handleRecordOutput = async (run: ProductionRun) => {
     setError(null);
     setSuccess(null);
-    const o = outputMap[run.id] || { good: '0', damagedPouch: '0', cartons: '0', rawWaste: '0' };
+    const goodQty = Number(goodOutputMap[run.id] ?? run.expectedOutputQty);
+    const pkgItems = run.materialIssues.filter((m) => m.itemRole === 'PACKAGING_MATERIAL' && !m.confirmed);
+    const packagingUsages = pkgItems.map((mi) => {
+      const u = pkgUsageMap[`${run.id}_${mi.inventoryItemId}`] || { used: String(mi.plannedQty), damaged: '0' };
+      return {
+        inventoryItemId: mi.inventoryItemId,
+        usedQty: Number(u.used || 0),
+        damagedQty: Number(u.damaged || 0),
+        unitCode: mi.unitCode,
+      };
+    });
+
     try {
       await api.post(`/production-runs/${run.id}/record-output`, {
-        goodOutputQty: Number(o.good),
-        damagedPouchesQty: Number(o.damagedPouch || 0),
-        cartonsUsed: Number(o.cartons || 0),
-        rawMaterialWastageQty: Number(o.rawWaste || 0),
+        goodOutputQty: goodQty,
+        packagingUsages,
         remarks: 'Floor output entry',
       });
       setSuccess(`Production output posted to Finished Goods inventory for ${run.runNumber}!`);
@@ -147,7 +173,7 @@ export default function ProductionRunsPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-xl font-bold text-slate-900">Production Runs &amp; Variance Analysis</h1>
-        <p className="text-sm text-slate-500">Issue raw materials against BOM, record good output &amp; packaging wastage, track 3% variance alerts, and compute Cost per Packet</p>
+        <p className="text-sm text-slate-500">Issue raw materials against BOM, record good output &amp; BOM-driven packaging usage/wastage, track 3% variance alerts, and compute Cost per Packet</p>
       </div>
 
       {error && <AlertBanner type="error" message={error} onDismiss={() => setError(null)} />}
@@ -158,14 +184,29 @@ export default function ProductionRunsPage() {
           <div className="font-semibold text-sm text-slate-900 flex items-center gap-2">
             <Plus className="w-4 h-4 text-blue-600" /> Start New Production Run
           </div>
-          <div className="grid sm:grid-cols-4 gap-3">
+          <div className="grid sm:grid-cols-5 gap-3">
             <select
               value={productId}
-              onChange={(e) => setProductId(Number(e.target.value))}
+              onChange={(e) => {
+                const pid = Number(e.target.value);
+                setProductId(pid);
+                const p = products.find((pr) => pr.id === pid);
+                setPackSizeId(p?.packSizes?.[0]?.id ?? '');
+              }}
               className="px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
             >
               {products.map((p) => (
                 <option key={p.id} value={p.id}>{p.name}</option>
+              ))}
+            </select>
+            <select
+              value={packSizeId}
+              onChange={(e) => setPackSizeId(e.target.value ? Number(e.target.value) : '')}
+              className="px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
+            >
+              <option value="">Default Pack</option>
+              {selectedProduct?.packSizes?.map((ps) => (
+                <option key={ps.id} value={ps.id}>{ps.packLabel} ({ps.netWeightGrams}g)</option>
               ))}
             </select>
             <input
@@ -197,7 +238,7 @@ export default function ProductionRunsPage() {
           </div>
         ) : (
           runs.map((run) => {
-            const outState = outputMap[run.id] || { good: '', damagedPouch: '0', cartons: '0', rawWaste: '0' };
+            const pkgItems = run.materialIssues.filter((m) => m.itemRole === 'PACKAGING_MATERIAL' && !m.confirmed);
             const expState = expenseMap[run.id] || { type: 'LABOUR', desc: 'Shift labour', amount: '' };
             return (
               <div key={run.id} className="bg-white rounded-xl border border-slate-200 shadow-sm p-5 space-y-4">
@@ -206,7 +247,9 @@ export default function ProductionRunsPage() {
                     <div className="flex items-center gap-2.5">
                       <Factory className="w-4 h-4 text-slate-600" />
                       <span className="font-bold text-slate-900 font-mono">{run.runNumber}</span>
-                      <span className="font-semibold text-slate-800">{run.productName}</span>
+                      <span className="font-semibold text-slate-800">
+                        {run.productName} {run.packLabel ? `(${run.packLabel})` : ''}
+                      </span>
                       <span className="text-xs px-2 py-0.5 rounded bg-slate-100">BOM v{run.bomVersion}</span>
                       <StatusBadge status={run.status} />
                     </div>
@@ -296,57 +339,71 @@ export default function ProductionRunsPage() {
                   </div>
                 )}
 
-                {/* Step 3 Action: Record Output & Packaging Wastage */}
+                {/* Step 3 Action: Record Output & BOM-driven Packaging Usage */}
                 {canEdit && run.status === 'MATERIALS_ISSUED' && (
                   <div className="p-4 bg-slate-50 rounded-lg border border-slate-200 space-y-3">
                     <div className="text-xs font-semibold uppercase text-slate-700">Record Actual Output &amp; Packaging Usage</div>
-                    <div className="grid sm:grid-cols-4 gap-3 text-xs">
+                    <div className="grid sm:grid-cols-3 gap-3 text-xs">
                       <div>
-                        <label className="block text-slate-600 mb-1">Good Packets Produced</label>
+                        <label className="block text-slate-600 mb-1 font-semibold">Good Packets Produced</label>
                         <input
                           type="number"
-                          value={outState.good}
-                          onChange={(e) => setOutputMap({ ...outputMap, [run.id]: { ...outState, good: e.target.value } })}
+                          value={goodOutputMap[run.id] ?? run.expectedOutputQty}
+                          onChange={(e) => setGoodOutputMap({ ...goodOutputMap, [run.id]: e.target.value })}
                           className="w-full px-2.5 py-1.5 border border-slate-300 rounded bg-white text-sm font-semibold"
                         />
                       </div>
-                      <div>
-                        <label className="block text-slate-600 mb-1">Damaged Pouches (Wastage)</label>
-                        <input
-                          type="number"
-                          value={outState.damagedPouch}
-                          onChange={(e) => setOutputMap({ ...outputMap, [run.id]: { ...outState, damagedPouch: e.target.value } })}
-                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded bg-white text-sm"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-slate-600 mb-1">Cartons Used</label>
-                        <input
-                          type="number"
-                          value={outState.cartons}
-                          onChange={(e) => setOutputMap({ ...outputMap, [run.id]: { ...outState, cartons: e.target.value } })}
-                          className="w-full px-2.5 py-1.5 border border-slate-300 rounded bg-white text-sm"
-                        />
-                      </div>
-                      <div className="flex items-end">
-                        <button
-                          onClick={() => handleRecordOutput(run)}
-                          className="w-full py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5"
-                        >
-                          <CheckCircle2 className="w-4 h-4" /> Post Production Run
-                        </button>
-                      </div>
                     </div>
+                    {pkgItems.length > 0 && (
+                      <div className="space-y-2">
+                        {pkgItems.map((mi) => {
+                          const key = `${run.id}_${mi.inventoryItemId}`;
+                          const val = pkgUsageMap[key] || { used: String(mi.plannedQty), damaged: '0' };
+                          return (
+                            <div key={mi.id} className="grid sm:grid-cols-3 gap-2 items-center text-xs bg-white p-2.5 rounded border border-slate-200">
+                              <div className="font-medium text-slate-800">
+                                {mi.itemName} <span className="text-slate-400">({mi.packagingRule})</span>
+                              </div>
+                              <div>
+                                <label className="block text-slate-500 mb-0.5">Used ({mi.unitCode})</label>
+                                <input
+                                  type="number"
+                                  step="0.01"
+                                  value={val.used}
+                                  onChange={(e) => setPkgUsageMap({ ...pkgUsageMap, [key]: { ...val, used: e.target.value } })}
+                                  className="w-full px-2 py-1 border border-slate-300 rounded"
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-slate-500 mb-0.5">Damaged / Wastage ({mi.unitCode})</label>
+                                <input
+                                  type="number"
+                                  step="0.01"
+                                  value={val.damaged}
+                                  onChange={(e) => setPkgUsageMap({ ...pkgUsageMap, [key]: { ...val, damaged: e.target.value } })}
+                                  className="w-full px-2 py-1 border border-slate-300 rounded"
+                                />
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                    <button
+                      onClick={() => handleRecordOutput(run)}
+                      className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1.5"
+                    >
+                      <CheckCircle2 className="w-4 h-4" /> Post Production Run
+                    </button>
                   </div>
                 )}
 
-                {/* Posted Output & Costing Summary + Expenses */}
                 {run.status === 'POSTED' && (
                   <div className="grid md:grid-cols-2 gap-4">
                     <div className="p-3.5 rounded-lg bg-emerald-50/60 border border-emerald-200 text-xs space-y-1">
                       <div className="font-semibold text-emerald-900">Production Output &amp; Yield</div>
                       <div>Good Output: <strong>{formatQty(run.actualGoodOutput)} packets</strong> (Expected: {formatQty(run.expectedOutputQty)})</div>
-                      <div>Damaged Pouches: <strong>{formatQty(run.damagedPackagingQty)} pcs</strong> • Cartons Used: <strong>{formatQty(run.cartonsUsed)} pcs</strong></div>
+                      <div>Damaged Packaging: <strong>{formatQty(run.damagedPackagingQty)} pcs</strong> • Cartons Used: <strong>{formatQty(run.cartonsUsed)} pcs</strong></div>
                       <div>Yield Variance: <strong className={run.yieldAlert ? 'text-rose-700' : ''}>{run.yieldVariancePct}%</strong></div>
                     </div>
 
@@ -369,7 +426,6 @@ export default function ProductionRunsPage() {
                   </div>
                 )}
 
-                {/* Add Production Expenses (Labour, Gas/Power) */}
                 {canEdit && (
                   <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 text-xs">
                     <span className="font-semibold text-slate-600">Add Run Expense:</span>

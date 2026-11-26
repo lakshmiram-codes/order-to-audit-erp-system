@@ -9,7 +9,7 @@ export interface OfflineOrderPayload {
   customerName: string;
   orderDate: string;
   notes?: string;
-  items: { productId: number; productName: string; quantity: number; unitPrice: number }[];
+  items: { productId: number; packSizeId?: number; productName: string; quantity: number; unitPrice: number }[];
   createdAt: string;
 }
 

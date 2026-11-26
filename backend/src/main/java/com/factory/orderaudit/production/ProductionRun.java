@@ -2,6 +2,7 @@ package com.factory.orderaudit.production;
 
 import com.factory.orderaudit.bom.BillOfMaterials;
 import com.factory.orderaudit.product.Product;
+import com.factory.orderaudit.product.ProductPackSize;
 import com.factory.orderaudit.user.User;
 import jakarta.persistence.*;
 import lombok.Getter;
@@ -35,6 +36,10 @@ public class ProductionRun {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "bom_id", nullable = false)
     private BillOfMaterials bom;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "pack_size_id")
+    private ProductPackSize packSize;
 
     @Column(name = "batch_size", nullable = false, precision = 12, scale = 4)
     private BigDecimal batchSize;

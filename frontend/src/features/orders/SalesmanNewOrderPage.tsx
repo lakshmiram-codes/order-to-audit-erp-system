@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { ShoppingCart, Plus, Trash2, CloudOff, RefreshCw, Check } from 'lucide-react';
 import { api, extractErrorMessage } from '../../api/client';
-import { ApiResponse, Customer, Product } from '../../types';
-import { AlertBanner, formatInr, LoadingSpinner } from '../../components/ui';
+import { ApiResponse, Customer, Product, ProductPackSize } from '../../types';
+import { AlertBanner, formatInr, formatQty, LoadingSpinner } from '../../components/ui';
 import {
   getPendingOfflineOrders,
   OfflineOrderPayload,
@@ -11,13 +11,19 @@ import {
 } from '../../utils/offlineQueue';
 import { useNavigate } from 'react-router-dom';
 
+interface OrderLineInput {
+  productId: number;
+  packSizeId?: number;
+  quantity: number;
+}
+
 export default function SalesmanNewOrderPage() {
   const navigate = useNavigate();
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [customerId, setCustomerId] = useState<number | ''>('');
   const [notes, setNotes] = useState('');
-  const [lines, setLines] = useState<{ productId: number; quantity: number }[]>([{ productId: 0, quantity: 1 }]);
+  const [lines, setLines] = useState<OrderLineInput[]>([{ productId: 0, quantity: 1 }]);
   const [resolvedPrices, setResolvedPrices] = useState<Record<number, number>>({});
   const [pendingOffline, setPendingOffline] = useState<OfflineOrderPayload[]>([]);
   const [loading, setLoading] = useState(true);
@@ -41,7 +47,8 @@ export default function SalesmanNewOrderPage() {
         setCustomerId(custRes.data.data[0].id);
       }
       if (prodRes.data.data.length > 0) {
-        setLines([{ productId: prodRes.data.data[0].id, quantity: 1 }]);
+        const firstProd = prodRes.data.data[0];
+        setLines([{ productId: firstProd.id, packSizeId: firstProd.packSizes?.[0]?.id, quantity: 1 }]);
       }
     } catch (err) {
       setError(extractErrorMessage(err));
@@ -86,7 +93,7 @@ export default function SalesmanNewOrderPage() {
           orderDate: item.orderDate,
           notes: item.notes,
           idempotencyKey: item.idempotencyKey,
-          items: item.items.map((i) => ({ productId: i.productId, quantity: i.quantity })),
+          items: item.items.map((i) => ({ productId: i.productId, packSizeId: i.packSizeId, quantity: i.quantity })),
         });
         await removeOfflineOrder(item.idempotencyKey);
         syncedCount++;
@@ -111,16 +118,27 @@ export default function SalesmanNewOrderPage() {
   }, []);
 
   const selectedCustomer = customers.find((c) => c.id === Number(customerId));
-  const getUnitPrice = (productId: number) => {
-    if (resolvedPrices[productId] !== undefined) return resolvedPrices[productId];
-    return products.find((p) => p.id === productId)?.baseSellingPrice ?? 0;
+
+  const getPackSize = (productId: number, packSizeId?: number): ProductPackSize | undefined => {
+    const prod = products.find((p) => p.id === productId);
+    return prod?.packSizes?.find((ps) => ps.id === packSizeId);
   };
 
-  const subtotal = lines.reduce((acc, l) => acc + (Number(l.quantity) || 0) * getUnitPrice(l.productId), 0);
+  const getUnitPrice = (line: OrderLineInput) => {
+    const prod = products.find((p) => p.id === line.productId);
+    const pack = getPackSize(line.productId, line.packSizeId);
+    if (pack && prod && pack.sellingPrice !== prod.baseSellingPrice) {
+      return pack.sellingPrice;
+    }
+    if (resolvedPrices[line.productId] !== undefined) return resolvedPrices[line.productId];
+    return pack?.sellingPrice ?? prod?.baseSellingPrice ?? 0;
+  };
+
+  const subtotal = lines.reduce((acc, l) => acc + (Number(l.quantity) || 0) * getUnitPrice(l), 0);
   const estTax = lines.reduce((acc, l) => {
     const prod = products.find((p) => p.id === l.productId);
     const rate = prod?.gstRate ?? 5;
-    return acc + ((Number(l.quantity) || 0) * getUnitPrice(l.productId) * rate) / 100;
+    return acc + ((Number(l.quantity) || 0) * getUnitPrice(l) * rate) / 100;
   }, 0);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -149,9 +167,10 @@ export default function SalesmanNewOrderPage() {
         notes,
         items: validLines.map((l) => ({
           productId: l.productId,
+          packSizeId: l.packSizeId,
           productName: products.find((p) => p.id === l.productId)?.name || 'Product',
           quantity: l.quantity,
-          unitPrice: getUnitPrice(l.productId),
+          unitPrice: getUnitPrice(l),
         })),
         createdAt: new Date().toISOString(),
       });
@@ -166,7 +185,11 @@ export default function SalesmanNewOrderPage() {
         customerId: Number(customerId),
         notes,
         idempotencyKey,
-        items: validLines.map((l) => ({ productId: l.productId, quantity: Number(l.quantity) })),
+        items: validLines.map((l) => ({
+          productId: l.productId,
+          packSizeId: l.packSizeId,
+          quantity: Number(l.quantity),
+        })),
       });
       setSuccess(`Order ${res.data.data.orderNumber} submitted straight to factory!`);
       setNotes('');
@@ -242,10 +265,13 @@ export default function SalesmanNewOrderPage() {
 
         <div className="space-y-3">
           <div className="flex items-center justify-between">
-            <label className="text-xs font-semibold uppercase text-slate-600">Products & Quantities</label>
+            <label className="text-xs font-semibold uppercase text-slate-600">Products, Pack Sizes &amp; Quantities</label>
             <button
               type="button"
-              onClick={() => setLines([...lines, { productId: products[0]?.id || 0, quantity: 1 }])}
+              onClick={() => {
+                const first = products[0];
+                setLines([...lines, { productId: first?.id || 0, packSizeId: first?.packSizes?.[0]?.id, quantity: 1 }]);
+              }}
               className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700"
             >
               <Plus className="w-3.5 h-3.5" /> Add Product
@@ -254,25 +280,46 @@ export default function SalesmanNewOrderPage() {
 
           {lines.map((line, idx) => {
             const prod = products.find((p) => p.id === line.productId);
-            const price = getUnitPrice(line.productId);
+            const price = getUnitPrice(line);
+            const selectedPack = getPackSize(line.productId, line.packSizeId);
             return (
               <div key={idx} className="p-3 bg-slate-50 rounded-lg border border-slate-200 space-y-2">
                 <div className="flex gap-2">
                   <select
                     value={line.productId}
                     onChange={(e) => {
+                      const nextPid = Number(e.target.value);
+                      const nextProd = products.find((p) => p.id === nextPid);
                       const next = [...lines];
-                      next[idx].productId = Number(e.target.value);
+                      next[idx].productId = nextPid;
+                      next[idx].packSizeId = nextProd?.packSizes?.[0]?.id;
                       setLines(next);
                     }}
                     className="flex-1 px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
                   >
                     {products.map((p) => (
                       <option key={p.id} value={p.id}>
-                        {p.name} ({formatInr(p.baseSellingPrice)}/{p.unitCode})
+                        {p.name}
                       </option>
                     ))}
                   </select>
+                  {prod?.packSizes && prod.packSizes.length > 0 && (
+                    <select
+                      value={line.packSizeId ?? ''}
+                      onChange={(e) => {
+                        const next = [...lines];
+                        next[idx].packSizeId = e.target.value ? Number(e.target.value) : undefined;
+                        setLines(next);
+                      }}
+                      className="w-40 px-2.5 py-2 border border-slate-300 rounded-lg text-sm bg-white"
+                    >
+                      {prod.packSizes.map((ps) => (
+                        <option key={ps.id} value={ps.id}>
+                          {ps.packLabel} ({formatInr(ps.sellingPrice)} • {formatQty(ps.availableStock)} avail)
+                        </option>
+                      ))}
+                    </select>
+                  )}
                   {lines.length > 1 && (
                     <button
                       type="button"
@@ -300,7 +347,7 @@ export default function SalesmanNewOrderPage() {
                     />
                   </div>
                   <div>
-                    <span className="text-slate-500 block mb-0.5">Unit Price</span>
+                    <span className="text-slate-500 block mb-0.5">Unit Price {selectedPack ? `(${selectedPack.packLabel})` : ''}</span>
                     <div className="font-semibold text-slate-800 py-1.5">{formatInr(price)}</div>
                   </div>
                   <div className="text-right">

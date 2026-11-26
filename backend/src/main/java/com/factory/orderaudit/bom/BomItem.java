@@ -37,4 +37,8 @@ public class BomItem {
 
     @Column(name = "unit_code", nullable = false, length = 20)
     private String unitCode;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "packaging_rule", nullable = false, length = 30)
+    private PackagingRule packagingRule = PackagingRule.BOM_PROPORTIONAL;
 }

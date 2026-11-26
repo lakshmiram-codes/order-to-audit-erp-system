@@ -112,7 +112,9 @@ public class CostingService {
                 .setScale(2, RoundingMode.HALF_UP);
 
         BigDecimal costPerPacket = totalCost.divide(goodQty, 4, RoundingMode.HALF_UP);
-        BigDecimal sellingPrice = run.getProduct().getBaseSellingPrice().setScale(2, RoundingMode.HALF_UP);
+        BigDecimal sellingPrice = (run.getPackSize() != null
+                ? run.getPackSize().getSellingPrice()
+                : run.getProduct().getBaseSellingPrice()).setScale(2, RoundingMode.HALF_UP);
         BigDecimal marginPerPacket = sellingPrice.subtract(costPerPacket).setScale(4, RoundingMode.HALF_UP);
         BigDecimal marginPct = sellingPrice.compareTo(BigDecimal.ZERO) > 0
                 ? marginPerPacket.multiply(new BigDecimal("100")).divide(sellingPrice, 2, RoundingMode.HALF_UP)

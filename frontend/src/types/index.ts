@@ -29,6 +29,17 @@ export interface PageResponse<T> {
   last: boolean;
 }
 
+export interface ProductPackSize {
+  id: number;
+  productId: number;
+  packLabel: string;
+  netWeightGrams: number;
+  packetsPerCarton: number;
+  sellingPrice: number;
+  availableStock: number;
+  active: boolean;
+}
+
 export interface Product {
   id: number;
   sku: string;
@@ -42,6 +53,7 @@ export interface Product {
   packetsPerCarton: number;
   availableStock: number;
   active: boolean;
+  packSizes?: ProductPackSize[];
 }
 
 export interface Customer {
@@ -165,6 +177,7 @@ export interface MaterialIssue {
   itemCode: string;
   itemName: string;
   itemRole: InventoryItemType;
+  packagingRule?: 'UNIT_PACK' | 'OUTER_CARTON' | 'BOM_PROPORTIONAL';
   plannedQty: number;
   issuedQty: number;
   wastageQty: number;
@@ -212,6 +225,8 @@ export interface ProductionRun {
   runNumber: string;
   productId: number;
   productName: string;
+  packSizeId?: number;
+  packLabel?: string;
   bomId: number;
   bomVersion: number;
   batchSize: number;
@@ -245,6 +260,8 @@ export interface StockCheck {
 export interface SalesOrderItem {
   id: number;
   productId: number;
+  packSizeId?: number;
+  packLabel?: string;
   productSku: string;
   productName: string;
   hsnCode: string;

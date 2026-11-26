@@ -180,7 +180,9 @@ export default function OrdersPage() {
                       const check = order.stockChecks.find((c) => c.productId === item.productId);
                       return (
                         <tr key={item.id}>
-                          <td className="px-3 py-2 font-medium text-slate-900">{item.productName}</td>
+                          <td className="px-3 py-2 font-medium text-slate-900">
+                            {item.productName}{item.packLabel ? ` (${item.packLabel})` : ''}
+                          </td>
                           <td className="px-3 py-2 text-right">{formatQty(item.quantity)} {item.unitCode}</td>
                           <td className="px-3 py-2 text-right">{formatInr(item.unitPrice)}</td>
                           <td className="px-3 py-2 text-right font-semibold">{formatInr(item.lineSubtotal)}</td>

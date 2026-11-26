@@ -15,10 +15,15 @@ public class SalesDtos {
 
     public record OrderItemRequest(
             @NotNull Long productId,
+            Long packSizeId,
             @NotNull @DecimalMin("0.0001") BigDecimal quantity,
             String unitCode,
             BigDecimal unitPriceOverride
-    ) {}
+    ) {
+        public OrderItemRequest(Long productId, BigDecimal quantity, String unitCode, BigDecimal unitPriceOverride) {
+            this(productId, null, quantity, unitCode, unitPriceOverride);
+        }
+    }
 
     public record CreateOrderRequest(
             @NotNull Long customerId,
@@ -39,6 +44,7 @@ public class SalesDtos {
 
     public record StockCheckDto(
             Long productId,
+            Long packSizeId,
             String productName,
             BigDecimal requestedQty,
             BigDecimal availableQty,
@@ -49,6 +55,8 @@ public class SalesDtos {
     public record SalesOrderItemDto(
             Long id,
             Long productId,
+            Long packSizeId,
+            String packLabel,
             String productSku,
             String productName,
             String hsnCode,
@@ -62,6 +70,8 @@ public class SalesDtos {
             return new SalesOrderItemDto(
                     item.getId(),
                     item.getProduct().getId(),
+                    item.getPackSize() != null ? item.getPackSize().getId() : null,
+                    item.getPackLabel(),
                     item.getProduct().getSku(),
                     item.getProduct().getName(),
                     item.getProduct().getHsnCode(),

@@ -90,6 +90,9 @@ public class BomService {
             bi.setItemRole(item.getItemType());
             bi.setStandardQty(itemReq.standardQty());
             bi.setUnitCode(itemReq.unitCode().trim().toLowerCase());
+            bi.setPackagingRule(itemReq.packagingRule() != null
+                    ? itemReq.packagingRule()
+                    : PackagingRule.BOM_PROPORTIONAL);
             bom.getItems().add(bi);
         }
 

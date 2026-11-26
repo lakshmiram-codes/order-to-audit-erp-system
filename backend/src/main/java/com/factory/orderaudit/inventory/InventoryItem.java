@@ -1,6 +1,7 @@
 package com.factory.orderaudit.inventory;
 
 import com.factory.orderaudit.product.Product;
+import com.factory.orderaudit.product.ProductPackSize;
 import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -36,9 +37,13 @@ public class InventoryItem {
     @Column(name = "reorder_level", nullable = false, precision = 14, scale = 4)
     private BigDecimal reorderLevel = BigDecimal.ZERO;
 
-    @OneToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "product_id", unique = true)
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "product_id")
     private Product product;
+
+    @OneToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "pack_size_id", unique = true)
+    private ProductPackSize packSize;
 
     @Column(nullable = false)
     private boolean active = true;
