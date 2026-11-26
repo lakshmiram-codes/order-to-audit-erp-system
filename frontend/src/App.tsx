@@ -1,0 +1,159 @@
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { AuthProvider } from './contexts/AuthContext';
+import AppLayout from './layouts/AppLayout';
+import ProtectedRoute from './routes/ProtectedRoute';
+import LoginPage from './pages/LoginPage';
+import AccessDeniedPage from './pages/AccessDeniedPage';
+import DashboardPage from './features/dashboard/DashboardPage';
+import SalesmanNewOrderPage from './features/orders/SalesmanNewOrderPage';
+import OrdersPage from './features/orders/OrdersPage';
+import InvoicesDispatchPage from './features/invoices/InvoicesDispatchPage';
+import PaymentsPage from './features/payments/PaymentsPage';
+import InventoryPage from './features/inventory/InventoryPage';
+import PurchasesPage from './features/purchases/PurchasesPage';
+import BomPage from './features/bom/BomPage';
+import ProductionRunsPage from './features/production/ProductionRunsPage';
+import CostingPage from './features/costing/CostingPage';
+import CustomersPage from './features/customers/CustomersPage';
+import ProductsPage from './features/products/ProductsPage';
+import SuppliersPage from './features/suppliers/SuppliersPage';
+import ReportsCenterPage from './features/reports/ReportsCenterPage';
+import AuditLogsPage from './features/reports/AuditLogsPage';
+
+export default function App() {
+  return (
+    <AuthProvider>
+      <BrowserRouter>
+        <Routes>
+          <Route path="/login" element={<LoginPage />} />
+          <Route
+            path="/"
+            element={
+              <ProtectedRoute>
+                <AppLayout />
+              </ProtectedRoute>
+            }
+          >
+            <Route index element={<Navigate to="/dashboard" replace />} />
+            <Route path="access-denied" element={<AccessDeniedPage />} />
+            <Route path="dashboard" element={<DashboardPage />} />
+
+            <Route
+              path="orders/new"
+              element={
+                <ProtectedRoute allowedRoles={['SALESMAN', 'ADMIN']}>
+                  <SalesmanNewOrderPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="orders"
+              element={
+                <ProtectedRoute allowedRoles={['SALESMAN', 'ADMIN', 'OWNER', 'ACCOUNTANT_AUDITOR']}>
+                  <OrdersPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="invoices"
+              element={
+                <ProtectedRoute allowedRoles={['ADMIN', 'ACCOUNTANT_AUDITOR', 'OWNER', 'SALESMAN']}>
+                  <InvoicesDispatchPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="payments"
+              element={
+                <ProtectedRoute allowedRoles={['ADMIN', 'ACCOUNTANT_AUDITOR', 'OWNER']}>
+                  <PaymentsPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="inventory"
+              element={
+                <ProtectedRoute allowedRoles={['ADMIN', 'PRODUCTION_SUPERVISOR', 'ACCOUNTANT_AUDITOR', 'OWNER']}>
+                  <InventoryPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="purchases"
+              element={
+                <ProtectedRoute allowedRoles={['ADMIN', 'PRODUCTION_SUPERVISOR', 'ACCOUNTANT_AUDITOR', 'OWNER']}>
+                  <PurchasesPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="bom"
+              element={
+                <ProtectedRoute allowedRoles={['PRODUCTION_SUPERVISOR', 'ADMIN', 'OWNER']}>
+                  <BomPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="production"
+              element={
+                <ProtectedRoute allowedRoles={['PRODUCTION_SUPERVISOR', 'ADMIN', 'OWNER', 'ACCOUNTANT_AUDITOR']}>
+                  <ProductionRunsPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="costing"
+              element={
+                <ProtectedRoute allowedRoles={['OWNER', 'PRODUCTION_SUPERVISOR', 'ADMIN', 'ACCOUNTANT_AUDITOR']}>
+                  <CostingPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="customers"
+              element={
+                <ProtectedRoute allowedRoles={['ADMIN', 'SALESMAN', 'OWNER']}>
+                  <CustomersPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="products"
+              element={
+                <ProtectedRoute allowedRoles={['ADMIN', 'SALESMAN', 'OWNER']}>
+                  <ProductsPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="suppliers"
+              element={
+                <ProtectedRoute allowedRoles={['ADMIN', 'PRODUCTION_SUPERVISOR']}>
+                  <SuppliersPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="reports"
+              element={
+                <ProtectedRoute allowedRoles={['ACCOUNTANT_AUDITOR', 'OWNER', 'ADMIN', 'PRODUCTION_SUPERVISOR']}>
+                  <ReportsCenterPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="audit-logs"
+              element={
+                <ProtectedRoute allowedRoles={['ACCOUNTANT_AUDITOR', 'ADMIN', 'OWNER']}>
+                  <AuditLogsPage />
+                </ProtectedRoute>
+              }
+            />
+          </Route>
+          <Route path="*" element={<Navigate to="/dashboard" replace />} />
+        </Routes>
+      </BrowserRouter>
+    </AuthProvider>
+  );
+}

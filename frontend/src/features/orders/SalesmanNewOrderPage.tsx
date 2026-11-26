@@ -1,0 +1,352 @@
+import React, { useEffect, useState } from 'react';
+import { ShoppingCart, Plus, Trash2, CloudOff, RefreshCw, Check } from 'lucide-react';
+import { api, extractErrorMessage } from '../../api/client';
+import { ApiResponse, Customer, Product } from '../../types';
+import { AlertBanner, formatInr, LoadingSpinner } from '../../components/ui';
+import {
+  getPendingOfflineOrders,
+  OfflineOrderPayload,
+  queueOfflineOrder,
+  removeOfflineOrder,
+} from '../../utils/offlineQueue';
+import { useNavigate } from 'react-router-dom';
+
+export default function SalesmanNewOrderPage() {
+  const navigate = useNavigate();
+  const [customers, setCustomers] = useState<Customer[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [customerId, setCustomerId] = useState<number | ''>('');
+  const [notes, setNotes] = useState('');
+  const [lines, setLines] = useState<{ productId: number; quantity: number }[]>([{ productId: 0, quantity: 1 }]);
+  const [resolvedPrices, setResolvedPrices] = useState<Record<number, number>>({});
+  const [pendingOffline, setPendingOffline] = useState<OfflineOrderPayload[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
+
+  const loadMasterData = async () => {
+    setLoading(true);
+    try {
+      const [custRes, prodRes, offline] = await Promise.all([
+        api.get<ApiResponse<Customer[]>>('/customers'),
+        api.get<ApiResponse<Product[]>>('/products'),
+        getPendingOfflineOrders(),
+      ]);
+      setCustomers(custRes.data.data);
+      setProducts(prodRes.data.data);
+      setPendingOffline(offline);
+      if (custRes.data.data.length > 0 && customerId === '') {
+        setCustomerId(custRes.data.data[0].id);
+      }
+      if (prodRes.data.data.length > 0) {
+        setLines([{ productId: prodRes.data.data[0].id, quantity: 1 }]);
+      }
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadMasterData();
+  }, []);
+
+  useEffect(() => {
+    if (!customerId) return;
+    lines.forEach(async (line) => {
+      if (line.productId > 0) {
+        try {
+          const res = await api.get<ApiResponse<{ unitPrice: number }>>(
+            `/customers/${customerId}/price/${line.productId}`
+          );
+          setResolvedPrices((prev) => ({ ...prev, [line.productId]: res.data.data.unitPrice }));
+        } catch {
+          // fallback to base price
+        }
+      }
+    });
+  }, [customerId, lines]);
+
+  const syncOfflineQueue = async () => {
+    if (!navigator.onLine) {
+      setError('Cannot sync while offline.');
+      return;
+    }
+    setSyncing(true);
+    setError(null);
+    let syncedCount = 0;
+    try {
+      const queue = await getPendingOfflineOrders();
+      for (const item of queue) {
+        await api.post('/orders', {
+          customerId: item.customerId,
+          orderDate: item.orderDate,
+          notes: item.notes,
+          idempotencyKey: item.idempotencyKey,
+          items: item.items.map((i) => ({ productId: i.productId, quantity: i.quantity })),
+        });
+        await removeOfflineOrder(item.idempotencyKey);
+        syncedCount++;
+      }
+      setPendingOffline(await getPendingOfflineOrders());
+      if (syncedCount > 0) {
+        setSuccess(`Synchronized ${syncedCount} offline order(s) to factory!`);
+      }
+    } catch (err) {
+      setError('Sync failed: ' + extractErrorMessage(err));
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  useEffect(() => {
+    const handler = () => {
+      syncOfflineQueue();
+    };
+    window.addEventListener('online', handler);
+    return () => window.removeEventListener('online', handler);
+  }, []);
+
+  const selectedCustomer = customers.find((c) => c.id === Number(customerId));
+  const getUnitPrice = (productId: number) => {
+    if (resolvedPrices[productId] !== undefined) return resolvedPrices[productId];
+    return products.find((p) => p.id === productId)?.baseSellingPrice ?? 0;
+  };
+
+  const subtotal = lines.reduce((acc, l) => acc + (Number(l.quantity) || 0) * getUnitPrice(l.productId), 0);
+  const estTax = lines.reduce((acc, l) => {
+    const prod = products.find((p) => p.id === l.productId);
+    const rate = prod?.gstRate ?? 5;
+    return acc + ((Number(l.quantity) || 0) * getUnitPrice(l.productId) * rate) / 100;
+  }, 0);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setSuccess(null);
+    if (!customerId) {
+      setError('Please select a customer');
+      return;
+    }
+    const validLines = lines.filter((l) => l.productId > 0 && l.quantity > 0);
+    if (validLines.length === 0) {
+      setError('Add at least one product with quantity > 0');
+      return;
+    }
+
+    const idempotencyKey = crypto.randomUUID ? crypto.randomUUID() : `ord-${Date.now()}`;
+    setSubmitting(true);
+
+    if (!navigator.onLine) {
+      await queueOfflineOrder({
+        idempotencyKey,
+        customerId: Number(customerId),
+        customerName: selectedCustomer?.name || 'Customer',
+        orderDate: new Date().toISOString().slice(0, 10),
+        notes,
+        items: validLines.map((l) => ({
+          productId: l.productId,
+          productName: products.find((p) => p.id === l.productId)?.name || 'Product',
+          quantity: l.quantity,
+          unitPrice: getUnitPrice(l.productId),
+        })),
+        createdAt: new Date().toISOString(),
+      });
+      setPendingOffline(await getPendingOfflineOrders());
+      setSuccess('Network offline: Order saved safely in IndexedDB and will auto-sync when online.');
+      setSubmitting(false);
+      return;
+    }
+
+    try {
+      const res = await api.post<ApiResponse<{ orderNumber: string }>>('/orders', {
+        customerId: Number(customerId),
+        notes,
+        idempotencyKey,
+        items: validLines.map((l) => ({ productId: l.productId, quantity: Number(l.quantity) })),
+      });
+      setSuccess(`Order ${res.data.data.orderNumber} submitted straight to factory!`);
+      setNotes('');
+      setTimeout(() => navigate('/orders'), 900);
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  if (loading) return <LoadingSpinner />;
+
+  return (
+    <div className="max-w-2xl mx-auto space-y-5">
+      <div className="flex items-center justify-between">
+        <div>
+          <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
+            <ShoppingCart className="w-5 h-5 text-blue-600" /> Quick Field Order
+          </h1>
+          <p className="text-xs text-slate-500">Mobile-ready order entry — works online or offline via IndexedDB</p>
+        </div>
+        {pendingOffline.length > 0 && (
+          <button
+            type="button"
+            onClick={syncOfflineQueue}
+            disabled={syncing}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-100 text-amber-800 border border-amber-300 text-xs font-semibold"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
+            Sync {pendingOffline.length} Offline
+          </button>
+        )}
+      </div>
+
+      {error && <AlertBanner type="error" message={error} onDismiss={() => setError(null)} />}
+      {success && <AlertBanner type="success" message={success} onDismiss={() => setSuccess(null)} />}
+
+      {pendingOffline.length > 0 && (
+        <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-900 space-y-1">
+          <div className="font-semibold flex items-center gap-1.5">
+            <CloudOff className="w-4 h-4" /> Pending Offline Orders ({pendingOffline.length})
+          </div>
+          {pendingOffline.map((o) => (
+            <div key={o.idempotencyKey} className="flex justify-between">
+              <span>{o.customerName}</span>
+              <span>{o.items.map((i) => `${i.productName} × ${i.quantity}`).join(', ')}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <form onSubmit={handleSubmit} className="bg-white rounded-xl border border-slate-200 shadow-sm p-5 space-y-5">
+        <div>
+          <label className="block text-xs font-semibold uppercase text-slate-600 mb-1.5">Customer</label>
+          <select
+            value={customerId}
+            onChange={(e) => setCustomerId(Number(e.target.value))}
+            className="w-full px-3 py-2.5 border border-slate-300 rounded-lg text-sm bg-white focus:ring-2 focus:ring-blue-500"
+          >
+            {customers.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name} ({c.customerType} • {c.state})
+              </option>
+            ))}
+          </select>
+          {selectedCustomer && (
+            <div className="mt-1.5 text-xs text-slate-500">
+              GST Type: <span className="font-semibold text-slate-700">{selectedCustomer.stateCode === '33' ? 'CGST + SGST (Tamil Nadu)' : `IGST (${selectedCustomer.state})`}</span>
+            </div>
+          )}
+        </div>
+
+        <div className="space-y-3">
+          <div className="flex items-center justify-between">
+            <label className="text-xs font-semibold uppercase text-slate-600">Products & Quantities</label>
+            <button
+              type="button"
+              onClick={() => setLines([...lines, { productId: products[0]?.id || 0, quantity: 1 }])}
+              className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700"
+            >
+              <Plus className="w-3.5 h-3.5" /> Add Product
+            </button>
+          </div>
+
+          {lines.map((line, idx) => {
+            const prod = products.find((p) => p.id === line.productId);
+            const price = getUnitPrice(line.productId);
+            return (
+              <div key={idx} className="p-3 bg-slate-50 rounded-lg border border-slate-200 space-y-2">
+                <div className="flex gap-2">
+                  <select
+                    value={line.productId}
+                    onChange={(e) => {
+                      const next = [...lines];
+                      next[idx].productId = Number(e.target.value);
+                      setLines(next);
+                    }}
+                    className="flex-1 px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
+                  >
+                    {products.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name} ({formatInr(p.baseSellingPrice)}/{p.unitCode})
+                      </option>
+                    ))}
+                  </select>
+                  {lines.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => setLines(lines.filter((_, i) => i !== idx))}
+                      className="p-2 text-rose-600 hover:bg-rose-50 rounded-lg"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+                <div className="grid grid-cols-3 gap-2 items-center text-xs">
+                  <div>
+                    <span className="text-slate-500 block mb-0.5">Qty ({prod?.unitCode || 'packet'})</span>
+                    <input
+                      type="number"
+                      min="1"
+                      step="1"
+                      value={line.quantity}
+                      onChange={(e) => {
+                        const next = [...lines];
+                        next[idx].quantity = Number(e.target.value);
+                        setLines(next);
+                      }}
+                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded-md bg-white text-sm font-semibold"
+                    />
+                  </div>
+                  <div>
+                    <span className="text-slate-500 block mb-0.5">Unit Price</span>
+                    <div className="font-semibold text-slate-800 py-1.5">{formatInr(price)}</div>
+                  </div>
+                  <div className="text-right">
+                    <span className="text-slate-500 block mb-0.5">Line Subtotal</span>
+                    <div className="font-bold text-slate-900 py-1.5">{formatInr((line.quantity || 0) * price)}</div>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        <div>
+          <label className="block text-xs font-semibold uppercase text-slate-600 mb-1">Notes (Optional)</label>
+          <input
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            placeholder="Delivery preference or scheme note"
+            className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
+          />
+        </div>
+
+        <div className="bg-slate-900 text-white rounded-xl p-4 space-y-1.5 text-sm">
+          <div className="flex justify-between text-slate-300">
+            <span>Subtotal (Taxable)</span>
+            <span>{formatInr(subtotal)}</span>
+          </div>
+          <div className="flex justify-between text-slate-300">
+            <span>Est. GST (5%)</span>
+            <span>{formatInr(estTax)}</span>
+          </div>
+          <div className="flex justify-between font-bold text-base pt-1.5 border-t border-slate-700">
+            <span>Estimated Total</span>
+            <span>{formatInr(subtotal + estTax)}</span>
+          </div>
+        </div>
+
+        <button
+          type="submit"
+          disabled={submitting}
+          className="w-full py-3 bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 text-white font-semibold rounded-xl text-sm flex items-center justify-center gap-2"
+        >
+          <Check className="w-4 h-4" />
+          {submitting ? 'Submitting Order...' : navigator.onLine ? 'Submit Order to Factory' : 'Save Order Offline'}
+        </button>
+      </form>
+    </div>
+  );
+}

@@ -1,0 +1,412 @@
+export type RoleName =
+  | 'SALESMAN'
+  | 'ADMIN'
+  | 'PRODUCTION_SUPERVISOR'
+  | 'ACCOUNTANT_AUDITOR'
+  | 'OWNER';
+
+export interface AuthUser {
+  userId: number;
+  username: string;
+  fullName: string;
+  email: string;
+  roles: RoleName[];
+}
+
+export interface ApiResponse<T> {
+  success: boolean;
+  message: string;
+  data: T;
+  timestamp: string;
+}
+
+export interface PageResponse<T> {
+  content: T[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+  last: boolean;
+}
+
+export interface Product {
+  id: number;
+  sku: string;
+  name: string;
+  category: string;
+  hsnCode: string;
+  gstRate: number;
+  baseSellingPrice: number;
+  unitCode: string;
+  packWeightGrams?: number;
+  packetsPerCarton: number;
+  availableStock: number;
+  active: boolean;
+}
+
+export interface Customer {
+  id: number;
+  code: string;
+  name: string;
+  customerType: 'RETAILER' | 'DISTRIBUTOR';
+  gstin?: string;
+  state: string;
+  stateCode: string;
+  phone?: string;
+  email?: string;
+  creditLimit: number;
+  assignedSalesmanId?: number;
+  assignedSalesmanName?: string;
+  active: boolean;
+}
+
+export interface Supplier {
+  id: number;
+  code: string;
+  name: string;
+  gstin?: string;
+  state: string;
+  stateCode: string;
+  phone?: string;
+  email?: string;
+  address?: string;
+  active: boolean;
+}
+
+export type InventoryItemType = 'RAW_MATERIAL' | 'PACKAGING_MATERIAL' | 'WIP' | 'FINISHED_GOOD';
+
+export interface StockSummary {
+  inventoryItemId: number;
+  code: string;
+  name: string;
+  itemType: InventoryItemType;
+  unitCode: string;
+  quantityOnHand: number;
+  avgUnitCost: number;
+  totalValue: number;
+  reorderLevel: number;
+  lowStock: boolean;
+}
+
+export interface StockLedgerEntry {
+  id: number;
+  inventoryItemId: number;
+  itemCode: string;
+  itemName: string;
+  itemType: InventoryItemType;
+  transactionType: string;
+  quantityDelta: number;
+  balanceAfter: number;
+  unitCode: string;
+  unitCost: number;
+  totalCost: number;
+  sourceDocType: string;
+  sourceDocId: number;
+  sourceDocNumber: string;
+  transactionDate: string;
+  createdByUsername: string;
+  remarks?: string;
+}
+
+export interface PurchaseItem {
+  id: number;
+  inventoryItemId: number;
+  itemCode: string;
+  itemName: string;
+  quantity: number;
+  unitCode: string;
+  unitRate: number;
+  lineTotal: number;
+}
+
+export interface Purchase {
+  id: number;
+  purchaseNumber: string;
+  supplierId: number;
+  supplierName: string;
+  purchaseDate: string;
+  supplierInvoiceNo?: string;
+  subtotal: number;
+  taxAmount: number;
+  totalAmount: number;
+  status: 'DRAFT' | 'RECEIVED';
+  notes?: string;
+  items: PurchaseItem[];
+}
+
+export interface BomItem {
+  id: number;
+  inventoryItemId: number;
+  itemCode: string;
+  itemName: string;
+  itemRole: InventoryItemType;
+  standardQty: number;
+  unitCode: string;
+}
+
+export interface Bom {
+  id: number;
+  productId: number;
+  productName: string;
+  productSku: string;
+  versionNumber: number;
+  batchSize: number;
+  expectedOutputQty: number;
+  outputUnitCode: string;
+  effectiveDate: string;
+  active: boolean;
+  notes?: string;
+  items: BomItem[];
+}
+
+export interface MaterialIssue {
+  id: number;
+  inventoryItemId: number;
+  itemCode: string;
+  itemName: string;
+  itemRole: InventoryItemType;
+  plannedQty: number;
+  issuedQty: number;
+  wastageQty: number;
+  unitCode: string;
+  availableStock: number;
+  varianceQty: number;
+  variancePct: number;
+  varianceFlagged: boolean;
+  unitCost: number;
+  totalCost: number;
+  confirmed: boolean;
+}
+
+export interface ProductionExpense {
+  id: number;
+  expenseType: 'LABOUR' | 'GAS_POWER' | 'OTHER';
+  description: string;
+  amount: number;
+  recordedAt: string;
+}
+
+export interface CostingRecord {
+  id: number;
+  productionRunId: number;
+  runNumber: string;
+  productName: string;
+  productionDate: string;
+  rawMaterialCost: number;
+  packagingCost: number;
+  labourCost: number;
+  gasPowerCost: number;
+  otherOverheadCost: number;
+  totalProductionCost: number;
+  goodOutputQty: number;
+  costPerPacket: number;
+  sellingPricePerPacket: number;
+  estimatedMarginPerPacket: number;
+  estimatedMarginPct: number;
+  valuationMethod: string;
+  allocationRule: string;
+}
+
+export interface ProductionRun {
+  id: number;
+  runNumber: string;
+  productId: number;
+  productName: string;
+  bomId: number;
+  bomVersion: number;
+  batchSize: number;
+  productionDate: string;
+  expectedOutputQty: number;
+  actualGoodOutput?: number;
+  damagedOutputQty: number;
+  rawMaterialWastageQty: number;
+  damagedPackagingQty: number;
+  cartonsUsed: number;
+  yieldVariancePct?: number;
+  yieldAlert: boolean;
+  consumptionAlert: boolean;
+  status: 'CREATED' | 'MATERIALS_ISSUED' | 'POSTED';
+  supervisorName: string;
+  notes?: string;
+  materialIssues: MaterialIssue[];
+  expenses: ProductionExpense[];
+  costing?: CostingRecord;
+}
+
+export interface StockCheck {
+  productId: number;
+  productName: string;
+  requestedQty: number;
+  availableQty: number;
+  shortageQty: number;
+  sufficient: boolean;
+}
+
+export interface SalesOrderItem {
+  id: number;
+  productId: number;
+  productSku: string;
+  productName: string;
+  hsnCode: string;
+  gstRate: number;
+  quantity: number;
+  unitCode: string;
+  unitPrice: number;
+  lineSubtotal: number;
+}
+
+export interface SalesOrder {
+  id: number;
+  orderNumber: string;
+  customerId: number;
+  customerName: string;
+  customerState: string;
+  customerStateCode: string;
+  customerGstin?: string;
+  salesmanId: number;
+  salesmanName: string;
+  orderDate: string;
+  status: 'SUBMITTED' | 'APPROVED' | 'REJECTED' | 'INVOICED' | 'DISPATCHED';
+  subtotal: number;
+  estimatedTax: number;
+  estimatedTotal: number;
+  applicableGstType: string;
+  stockSufficient: boolean;
+  stockChecks: StockCheck[];
+  rejectionReason?: string;
+  notes?: string;
+  items: SalesOrderItem[];
+}
+
+export interface InvoiceItem {
+  id: number;
+  productId: number;
+  hsnCode: string;
+  description: string;
+  quantity: number;
+  unitCode: string;
+  unitPrice: number;
+  taxableValue: number;
+  gstRate: number;
+  cgstAmount: number;
+  sgstAmount: number;
+  igstAmount: number;
+  lineTotal: number;
+}
+
+export interface DispatchInfo {
+  id: number;
+  dispatchNumber: string;
+  dispatchDate: string;
+  vehicleNumber?: string;
+  transporterName?: string;
+  remarks?: string;
+}
+
+export interface Invoice {
+  id: number;
+  invoiceNumber: string;
+  financialYear: string;
+  invoiceDate: string;
+  salesOrderId: number;
+  orderNumber: string;
+  customerId: number;
+  customerName: string;
+  customerGstin?: string;
+  sellerGstin: string;
+  sellerState: string;
+  placeOfSupply: string;
+  interState: boolean;
+  taxableTotal: number;
+  cgstTotal: number;
+  sgstTotal: number;
+  igstTotal: number;
+  grandTotal: number;
+  allocatedAmount: number;
+  creditNoteAmount: number;
+  outstandingAmount: number;
+  status: 'POSTED' | 'PARTIALLY_PAID' | 'PAID' | 'CANCELLED';
+  dispatched: boolean;
+  dispatch?: DispatchInfo;
+  items: InvoiceItem[];
+}
+
+export interface Payment {
+  id: number;
+  paymentNumber: string;
+  customerId: number;
+  customerName: string;
+  paymentDate: string;
+  amount: number;
+  paymentMode: string;
+  referenceNumber?: string;
+  notes?: string;
+  allocations: { invoiceId: number; invoiceNumber: string; allocatedAmount: number }[];
+}
+
+export interface CustomerReceivable {
+  customerId: number;
+  customerName: string;
+  customerType: string;
+  totalInvoiced: number;
+  totalPaid: number;
+  totalCreditNotes: number;
+  outstandingBalance: number;
+  bucket0To30: number;
+  bucket31To60: number;
+  bucket61To90: number;
+  bucket90Plus: number;
+}
+
+export interface ReportTable {
+  reportKey: string;
+  title: string;
+  subtitle: string;
+  columns: string[];
+  rows: string[][];
+  totals: Record<string, unknown>;
+}
+
+export interface DashboardSummary {
+  todaysOrders: number;
+  pendingOrders: number;
+  totalSales: number;
+  totalPurchases: number;
+  rawMaterialStockValue: number;
+  finishedGoodsPackets: number;
+  totalProductionRuns: number;
+  yieldVarianceAlertCount: number;
+  consumptionVarianceAlertCount: number;
+  latestCostPerPacket: number;
+  outstandingReceivables: number;
+  varianceAlerts: {
+    productionRunId: number;
+    runNumber: string;
+    productName: string;
+    productionDate: string;
+    alertType: string;
+    itemName: string;
+    variancePct: number;
+    details: string;
+  }[];
+  recentTransactions: {
+    type: string;
+    referenceNumber: string;
+    date: string;
+    partyOrProduct: string;
+    amountOrQty: number;
+    status: string;
+  }[];
+  salesTrend: { date: string; sales: number }[];
+  stockComposition: { type: string; value: number }[];
+}
+
+export interface AuditLogEntry {
+  id: number;
+  entityType: string;
+  entityId: number;
+  action: string;
+  actorUsername: string;
+  details: string;
+  createdAt: string;
+}
