@@ -80,5 +80,12 @@ public interface StockLedgerRepository extends JpaRepository<StockLedger, Long> 
 
     boolean existsByInventoryItemId(Long inventoryItemId);
 
+    boolean existsByInventoryItemIdAndTransactionType(Long inventoryItemId, StockTransactionType transactionType);
+
+    boolean existsBySourceDocTypeAndSourceDocIdAndTransactionType(
+            String sourceDocType, Long sourceDocId, StockTransactionType transactionType);
+
     List<StockLedger> findByInventoryItemIdOrderByTransactionDateAscIdAsc(Long inventoryItemId);
+
+    List<StockLedger> findTop50ByInventoryItemIdOrderByTransactionDateDescIdDesc(Long inventoryItemId);
 }

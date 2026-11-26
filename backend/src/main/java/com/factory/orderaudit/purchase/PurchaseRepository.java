@@ -1,6 +1,8 @@
 package com.factory.orderaudit.purchase;
 
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -15,6 +17,9 @@ public interface PurchaseRepository extends JpaRepository<Purchase, Long> {
             JOIN FETCH p.supplier s
             LEFT JOIN FETCH p.items i
             LEFT JOIN FETCH i.inventoryItem ii
+            LEFT JOIN FETCH ii.product
+            LEFT JOIN FETCH p.createdBy
+            LEFT JOIN FETCH p.receivedBy
             WHERE p.purchaseDate >= :fromDate
               AND p.purchaseDate <= :toDate
             ORDER BY p.purchaseDate DESC, p.id DESC
@@ -32,8 +37,18 @@ public interface PurchaseRepository extends JpaRepository<Purchase, Long> {
             SELECT p FROM Purchase p
             JOIN FETCH p.supplier
             LEFT JOIN FETCH p.items i
-            LEFT JOIN FETCH i.inventoryItem
+            LEFT JOIN FETCH i.inventoryItem ii
+            LEFT JOIN FETCH ii.product
+            LEFT JOIN FETCH p.createdBy
+            LEFT JOIN FETCH p.receivedBy
             WHERE p.id = :id
             """)
     Optional<Purchase> findDetailedById(@Param("id") Long id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT p FROM Purchase p WHERE p.id = :id")
+    Optional<Purchase> findWithLockById(@Param("id") Long id);
+
+    boolean existsBySupplierIdAndSupplierInvoiceNoIgnoreCaseAndStatusNot(
+            Long supplierId, String supplierInvoiceNo, PurchaseStatus excludedStatus);
 }

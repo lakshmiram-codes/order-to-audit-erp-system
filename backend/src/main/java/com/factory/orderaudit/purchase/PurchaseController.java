@@ -24,9 +24,12 @@ public class PurchaseController {
     @PreAuthorize("hasAnyRole('ADMIN','PRODUCTION_SUPERVISOR','ACCOUNTANT_AUDITOR','OWNER')")
     public ApiResponse<List<PurchaseDto>> list(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+            @RequestParam(required = false) PurchaseStatus status,
+            @RequestParam(required = false) Long supplierId,
+            @RequestParam(required = false) String search
     ) {
-        return ApiResponse.ok(purchaseService.list(fromDate, toDate));
+        return ApiResponse.ok(purchaseService.list(fromDate, toDate, status, supplierId, search));
     }
 
     @GetMapping("/{id}")
@@ -37,14 +40,32 @@ public class PurchaseController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasAnyRole('ADMIN','PRODUCTION_SUPERVISOR')")
+    @PreAuthorize("hasRole('ADMIN')")
     public ApiResponse<PurchaseDto> create(@Valid @RequestBody CreatePurchaseRequest request) {
         return ApiResponse.ok("Purchase recorded", purchaseService.createPurchase(request));
     }
 
+    @PutMapping("/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ApiResponse<PurchaseDto> updateDraft(@PathVariable Long id, @Valid @RequestBody CreatePurchaseRequest request) {
+        return ApiResponse.ok("Draft purchase updated", purchaseService.updateDraftPurchase(id, request));
+    }
+
     @PostMapping("/{id}/receive")
-    @PreAuthorize("hasAnyRole('ADMIN','PRODUCTION_SUPERVISOR')")
+    @PreAuthorize("hasRole('ADMIN')")
     public ApiResponse<PurchaseDto> receive(@PathVariable Long id) {
         return ApiResponse.ok("Purchase received into inventory", purchaseService.receivePurchase(id));
+    }
+
+    @PostMapping("/{id}/cancel")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ApiResponse<PurchaseDto> cancel(@PathVariable Long id, @RequestBody(required = false) PurchaseActionReasonRequest request) {
+        return ApiResponse.ok("Purchase cancelled", purchaseService.cancelPurchase(id, request != null ? request.reason() : null));
+    }
+
+    @PostMapping("/{id}/reverse")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ApiResponse<PurchaseDto> reverse(@PathVariable Long id, @Valid @RequestBody PurchaseActionReasonRequest request) {
+        return ApiResponse.ok("Purchase receipt reversed with audited ledger entry", purchaseService.reversePurchase(id, request.reason()));
     }
 }

@@ -37,6 +37,9 @@ public class Purchase {
     @Column(name = "supplier_invoice_no", length = 60)
     private String supplierInvoiceNo;
 
+    @Column(name = "supplier_invoice_date")
+    private LocalDate supplierInvoiceDate;
+
     @Column(nullable = false, precision = 14, scale = 2)
     private BigDecimal subtotal = BigDecimal.ZERO;
 
@@ -49,6 +52,9 @@ public class Purchase {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 30)
     private PurchaseStatus status = PurchaseStatus.DRAFT;
+
+    @Column(name = "received_date")
+    private LocalDate receivedDate;
 
     @Column(name = "received_at")
     private OffsetDateTime receivedAt;

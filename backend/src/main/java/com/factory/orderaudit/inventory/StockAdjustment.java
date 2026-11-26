@@ -37,8 +37,14 @@ public class StockAdjustment {
     @Column(name = "unit_code", nullable = false, length = 20)
     private String unitCode;
 
+    @Column(name = "reason_code", nullable = false, length = 40)
+    private String reasonCode = "OTHER";
+
     @Column(nullable = false, length = 255)
     private String reason;
+
+    @Column(length = 500)
+    private String remarks;
 
     @Column(name = "adjustment_date", nullable = false)
     private LocalDate adjustmentDate;

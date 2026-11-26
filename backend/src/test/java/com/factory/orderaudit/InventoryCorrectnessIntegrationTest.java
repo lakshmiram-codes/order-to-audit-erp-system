@@ -1,5 +1,7 @@
 package com.factory.orderaudit;
 
+import com.factory.orderaudit.exception.BusinessException;
+import com.factory.orderaudit.exception.InsufficientStockException;
 import com.factory.orderaudit.inventory.*;
 import com.factory.orderaudit.user.User;
 import com.factory.orderaudit.user.UserRepository;
@@ -169,5 +171,63 @@ class InventoryCorrectnessIntegrationTest extends AbstractIntegrationTest {
                 .filter(r -> r.inventoryItemId().equals(item.getId()))
                 .findFirst().orElseThrow();
         assertTrue(reconciled.reconciled());
+    }
+
+    @Test
+    void openingStockDuplicateRejectedAndAdjustmentsValidateReasonNegativeStockAndInactiveItems() {
+        String code = "TEST-OPEN-" + UUID.randomUUID().toString().substring(0, 6);
+        InventoryItem item = inventoryService.createInventoryItem(new InventoryDtos.CreateInventoryItemRequest(
+                code, "Opening & Adj Test Spice", InventoryItemType.RAW_MATERIAL, "kg", new BigDecimal("5.00")
+        ));
+
+        runAsAdmin(() -> {
+            var opened = inventoryService.recordOpeningStock(new InventoryDtos.OpeningStockRequest(
+                    item.getId(), new BigDecimal("20.00"), "kg", new BigDecimal("120.00"),
+                    LocalDate.now(), "Go-live balance"
+            ));
+            assertEquals(0, new BigDecimal("20.0000").compareTo(opened.quantityOnHand()));
+            assertEquals(0, new BigDecimal("2400.00").compareTo(opened.totalValue()));
+
+            // Second opening stock entry for the same item must fail
+            assertThrows(BusinessException.class, () -> inventoryService.recordOpeningStock(
+                    new InventoryDtos.OpeningStockRequest(
+                            item.getId(), new BigDecimal("5.00"), "kg", new BigDecimal("100.00"),
+                            LocalDate.now(), "Duplicate opening"
+                    )
+            ));
+
+            // Negative stock adjustment rejected
+            assertThrows(InsufficientStockException.class, () -> inventoryService.recordAdjustment(
+                    new InventoryDtos.CreateAdjustmentRequest(
+                            item.getId(), "DECREASE", new BigDecimal("25.00"), "kg",
+                            "Over deduction", LocalDate.now(), "PHYSICAL_COUNT_CORRECTION", "Exceeds stock"
+                    )
+            ));
+
+            // Valid decrease adjustment with reason code
+            inventoryService.recordAdjustment(new InventoryDtos.CreateAdjustmentRequest(
+                    item.getId(), "DECREASE", new BigDecimal("500"), "g",
+                    "Spillage during weighing", LocalDate.now(), "LOSS", "0.5 kg lost"
+            ));
+        });
+
+        StockBalance sb = stockBalanceRepository.findById(item.getId()).orElseThrow();
+        assertEquals(0, new BigDecimal("19.5000").compareTo(sb.getQuantityOnHand()));
+        assertEquals(0, new BigDecimal("2340.00").compareTo(sb.getTotalValue()));
+
+        var rec = inventoryService.reconcileStock().stream()
+                .filter(r -> r.inventoryItemId().equals(item.getId()))
+                .findFirst().orElseThrow();
+        assertTrue(rec.reconciled());
+
+        // Deactivate item -> adjustments rejected
+        item.setActive(false);
+        transactionTemplate.executeWithoutResult(s -> entityManager.merge(item));
+        runAsAdmin(() -> assertThrows(BusinessException.class, () -> inventoryService.recordAdjustment(
+                new InventoryDtos.CreateAdjustmentRequest(
+                        item.getId(), "INCREASE", new BigDecimal("1.00"), "kg",
+                        "Should fail inactive", LocalDate.now(), "OTHER", null
+                )
+        )));
     }
 }

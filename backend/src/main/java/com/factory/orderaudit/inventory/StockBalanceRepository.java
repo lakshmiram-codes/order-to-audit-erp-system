@@ -18,6 +18,8 @@ public interface StockBalanceRepository extends JpaRepository<StockBalance, Long
     @Query("""
             SELECT sb FROM StockBalance sb
             JOIN FETCH sb.inventoryItem ii
+            LEFT JOIN FETCH ii.product
+            LEFT JOIN FETCH ii.packSize
             WHERE (LOWER(ii.name) LIKE LOWER(CONCAT('%', :search, '%'))
                    OR LOWER(ii.code) LIKE LOWER(CONCAT('%', :search, '%')))
             ORDER BY ii.itemType ASC, ii.name ASC
@@ -27,6 +29,8 @@ public interface StockBalanceRepository extends JpaRepository<StockBalance, Long
     @Query("""
             SELECT sb FROM StockBalance sb
             JOIN FETCH sb.inventoryItem ii
+            LEFT JOIN FETCH ii.product
+            LEFT JOIN FETCH ii.packSize
             WHERE ii.itemType = :itemType
               AND (LOWER(ii.name) LIKE LOWER(CONCAT('%', :search, '%'))
                    OR LOWER(ii.code) LIKE LOWER(CONCAT('%', :search, '%')))
@@ -45,8 +49,12 @@ public interface StockBalanceRepository extends JpaRepository<StockBalance, Long
     @Query("""
             SELECT sb FROM StockBalance sb
             JOIN FETCH sb.inventoryItem ii
-            WHERE ii.active = true AND sb.quantityOnHand <= ii.reorderLevel
-            ORDER BY sb.quantityOnHand ASC
+            LEFT JOIN FETCH ii.product p
+            LEFT JOIN FETCH ii.packSize ps
+            WHERE ii.active = true
+              AND (p IS NULL OR p.active = true)
+              AND sb.quantityOnHand <= ii.reorderLevel
+            ORDER BY sb.quantityOnHand ASC, ii.name ASC
             """)
     List<StockBalance> findLowStockItems();
 }

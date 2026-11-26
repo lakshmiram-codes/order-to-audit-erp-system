@@ -9,5 +9,6 @@ public enum StockTransactionType {
     PRODUCTION_OUTPUT,
     DISPATCH,
     ADJUSTMENT_IN,
-    ADJUSTMENT_OUT
+    ADJUSTMENT_OUT,
+    STOCK_REVERSAL
 }

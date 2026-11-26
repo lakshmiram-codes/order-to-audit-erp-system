@@ -27,11 +27,24 @@ public class InventoryController {
         return ApiResponse.ok(inventoryService.listItems(itemType));
     }
 
+    @GetMapping("/items/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN','PRODUCTION_SUPERVISOR','ACCOUNTANT_AUDITOR','OWNER')")
+    public ApiResponse<InventoryItemDetailsDto> getItemDetails(@PathVariable Long id) {
+        return ApiResponse.ok(inventoryService.getItemDetails(id));
+    }
+
     @PostMapping("/items")
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasAnyRole('ADMIN','PRODUCTION_SUPERVISOR')")
+    @PreAuthorize("hasRole('ADMIN')")
     public ApiResponse<InventoryItemDto> createItem(@Valid @RequestBody CreateInventoryItemRequest request) {
         return ApiResponse.ok("Inventory item created", InventoryItemDto.from(inventoryService.createInventoryItem(request)));
+    }
+
+    @PostMapping("/opening-stock")
+    @ResponseStatus(HttpStatus.CREATED)
+    @PreAuthorize("hasRole('ADMIN')")
+    public ApiResponse<StockSummaryDto> recordOpeningStock(@Valid @RequestBody OpeningStockRequest request) {
+        return ApiResponse.ok("Opening stock recorded", inventoryService.recordOpeningStock(request));
     }
 
     @GetMapping("/summary")
@@ -45,8 +58,11 @@ public class InventoryController {
 
     @GetMapping("/alerts")
     @PreAuthorize("hasAnyRole('ADMIN','PRODUCTION_SUPERVISOR','ACCOUNTANT_AUDITOR','OWNER')")
-    public ApiResponse<List<StockSummaryDto>> getLowStockAlerts() {
-        return ApiResponse.ok(inventoryService.getLowStockAlerts());
+    public ApiResponse<List<StockSummaryDto>> getLowStockAlerts(
+            @RequestParam(required = false) InventoryItemType itemType,
+            @RequestParam(defaultValue = "false") boolean outOfStockOnly
+    ) {
+        return ApiResponse.ok(inventoryService.getLowStockAlerts(itemType, outOfStockOnly));
     }
 
     @GetMapping("/ledger")
@@ -64,7 +80,7 @@ public class InventoryController {
 
     @PostMapping("/adjustments")
     @ResponseStatus(HttpStatus.CREATED)
-    @PreAuthorize("hasAnyRole('ADMIN','PRODUCTION_SUPERVISOR')")
+    @PreAuthorize("hasRole('ADMIN')")
     public ApiResponse<Void> adjustStock(@Valid @RequestBody CreateAdjustmentRequest request) {
         inventoryService.recordAdjustment(request);
         return ApiResponse.ok("Stock adjusted successfully", null);
@@ -77,7 +93,7 @@ public class InventoryController {
     }
 
     @PostMapping("/reconcile/{itemId}")
-    @PreAuthorize("hasAnyRole('ADMIN','PRODUCTION_SUPERVISOR')")
+    @PreAuthorize("hasRole('ADMIN')")
     public ApiResponse<StockReconciliationDto> reconcileItem(
             @PathVariable Long itemId,
             @RequestParam(required = false) String reason

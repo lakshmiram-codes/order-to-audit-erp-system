@@ -141,6 +141,8 @@ export interface Supplier {
 
 export type InventoryItemType = 'RAW_MATERIAL' | 'PACKAGING_MATERIAL' | 'WIP' | 'FINISHED_GOOD';
 
+export type PurchaseStatus = 'DRAFT' | 'RECEIVED' | 'CANCELLED' | 'REVERSED';
+
 export interface StockSummary {
   inventoryItemId: number;
   code: string;
@@ -152,6 +154,11 @@ export interface StockSummary {
   totalValue: number;
   reorderLevel: number;
   lowStock: boolean;
+  outOfStock: boolean;
+  active: boolean;
+  productId?: number;
+  packSizeId?: number;
+  packLabel?: string;
 }
 
 export interface StockLedgerEntry {
@@ -162,6 +169,8 @@ export interface StockLedgerEntry {
   itemType: InventoryItemType;
   transactionType: string;
   quantityDelta: number;
+  quantityIn: number;
+  quantityOut: number;
   balanceAfter: number;
   unitCode: string;
   unitCost: number;
@@ -170,8 +179,14 @@ export interface StockLedgerEntry {
   sourceDocId: number;
   sourceDocNumber: string;
   transactionDate: string;
+  createdAt?: string;
   createdByUsername: string;
   remarks?: string;
+}
+
+export interface InventoryItemDetails {
+  item: StockSummary;
+  recentMovements: StockLedgerEntry[];
 }
 
 export interface PurchaseItem {
@@ -179,24 +194,37 @@ export interface PurchaseItem {
   inventoryItemId: number;
   itemCode: string;
   itemName: string;
+  itemType: InventoryItemType;
   quantity: number;
   unitCode: string;
+  baseQuantity: number;
+  baseUnitCode: string;
   unitRate: number;
   lineTotal: number;
+  batchNumber?: string;
+  expiryDate?: string;
+  remarks?: string;
 }
 
 export interface Purchase {
   id: number;
   purchaseNumber: string;
   supplierId: number;
+  supplierCode: string;
   supplierName: string;
   purchaseDate: string;
   supplierInvoiceNo?: string;
+  supplierInvoiceDate?: string;
   subtotal: number;
   taxAmount: number;
   totalAmount: number;
-  status: 'DRAFT' | 'RECEIVED';
+  status: PurchaseStatus;
+  receivedDate?: string;
+  receivedAt?: string;
+  createdByUsername?: string;
+  receivedByUsername?: string;
   notes?: string;
+  createdAt?: string;
   items: PurchaseItem[];
 }
 

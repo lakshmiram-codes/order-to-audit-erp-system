@@ -2,5 +2,7 @@ package com.factory.orderaudit.purchase;
 
 public enum PurchaseStatus {
     DRAFT,
-    RECEIVED
+    RECEIVED,
+    CANCELLED,
+    REVERSED
 }

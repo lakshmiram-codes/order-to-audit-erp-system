@@ -68,6 +68,7 @@ public class ReportService {
 
         List<Purchase> purchases = purchaseRepository.search(fromDate, toDate);
         BigDecimal totalPurchases = purchases.stream()
+                .filter(p -> p.getStatus() == com.factory.orderaudit.purchase.PurchaseStatus.RECEIVED)
                 .map(Purchase::getTotalAmount)
                 .reduce(BigDecimal.ZERO, BigDecimal::add)
                 .setScale(2, RoundingMode.HALF_UP);

@@ -21,10 +21,10 @@ Authorization is enforced in two layers:
 | **Create / Update Products, Pack Sizes & Product Prices** | ❌ | ✅ | ❌ | ❌ | ❌ |
 | **View Suppliers (`/api/suppliers`)** | ❌ | ✅ | ✅ | ✅ (RO) | ✅ (RO) |
 | **Create Suppliers** | ❌ | ✅ | ❌ | ❌ | ❌ |
-| **View Purchases (`/api/purchases`)** | ❌ | ✅ | ✅ | ✅ (RO) | ✅ (RO) |
-| **Create & Receive Purchases** | ❌ | ✅ | ✅ | ❌ | ❌ |
-| **View Inventory Summary, Alerts, Reconciliation & Stock Ledger** | ❌ | ✅ | ✅ | ✅ (RO) | ✅ (RO) |
-| **Create Inventory Items, Adjustments & Reconcile Discrepancies** | ❌ | ✅ | ✅ | ❌ | ❌ |
+| **View Purchases (`/api/purchases`)** | ❌ | ✅ | ✅ (RO) | ✅ (RO) | ✅ (RO) |
+| **Create, Edit Draft, Receive, Cancel & Reverse Purchases** | ❌ | ✅ | ❌ | ❌ | ❌ |
+| **View Inventory Summary, Item Details, Alerts, Reconciliation & Stock Ledger** | ❌ | ✅ | ✅ (RO) | ✅ (RO) | ✅ (RO) |
+| **Create Inventory Items, Opening Stock, Adjustments & Reconcile Discrepancies** | ❌ | ✅ | ❌ | ❌ | ❌ |
 | **View BOM Versions (`/api/boms`)** | ❌ | ✅ | ✅ | ✅ (RO) | ✅ (RO) |
 | **Create / Activate / Deactivate BOM Versions** | ❌ | ✅ | ✅ | ❌ | ❌ |
 | **View Production Runs (`/api/production-runs`)** | ❌ | ✅ | ✅ | ✅ (RO) | ✅ (RO) |
@@ -60,9 +60,9 @@ Authorization is enforced in two layers:
 | `SupplierController` | `GET /api/suppliers/**` | `hasAnyRole('ADMIN','PRODUCTION_SUPERVISOR','ACCOUNTANT_AUDITOR','OWNER')` |
 | `SupplierController` | `POST /api/suppliers`, `PUT /api/suppliers/{id}`, `PATCH /api/suppliers/{id}/status` | `hasRole('ADMIN')` |
 | `PurchaseController` | `GET /api/purchases/**` | `hasAnyRole('ADMIN','PRODUCTION_SUPERVISOR','ACCOUNTANT_AUDITOR','OWNER')` |
-| `PurchaseController` | `POST /api/purchases/**` | `hasAnyRole('ADMIN','PRODUCTION_SUPERVISOR')` |
-| `InventoryController` | `GET /api/inventory/items`, `/summary`, `/alerts`, `/ledger`, `/reconciliation` | `hasAnyRole('ADMIN','PRODUCTION_SUPERVISOR','ACCOUNTANT_AUDITOR','OWNER')` |
-| `InventoryController` | `POST /api/inventory/items`, `/adjustments`, `/reconcile/{itemId}` | `hasAnyRole('ADMIN','PRODUCTION_SUPERVISOR')` |
+| `PurchaseController` | `POST /api/purchases`, `PUT /{id}`, `POST /{id}/receive`, `/{id}/cancel`, `/{id}/reverse` | `hasRole('ADMIN')` |
+| `InventoryController` | `GET /api/inventory/items/**`, `/summary`, `/alerts`, `/ledger`, `/reconciliation` | `hasAnyRole('ADMIN','PRODUCTION_SUPERVISOR','ACCOUNTANT_AUDITOR','OWNER')` |
+| `InventoryController` | `POST /api/inventory/items`, `/opening-stock`, `/adjustments`, `/reconcile/{itemId}` | `hasRole('ADMIN')` |
 | `BomController` | `GET /api/boms/**` | `hasAnyRole('ADMIN','PRODUCTION_SUPERVISOR','ACCOUNTANT_AUDITOR','OWNER')` |
 | `BomController` | `POST /api/boms`, `PATCH /api/boms/{id}/active` | `hasAnyRole('ADMIN','PRODUCTION_SUPERVISOR')` |
 | `ProductionController` | `GET /api/production-runs/**` | `hasAnyRole('ADMIN','PRODUCTION_SUPERVISOR','ACCOUNTANT_AUDITOR','OWNER')` |

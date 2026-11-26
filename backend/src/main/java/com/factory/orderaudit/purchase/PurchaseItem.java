@@ -31,6 +31,9 @@ public class PurchaseItem {
     @Column(nullable = false, precision = 14, scale = 4)
     private BigDecimal quantity;
 
+    @Column(name = "base_quantity", precision = 14, scale = 4)
+    private BigDecimal baseQuantity;
+
     @Column(name = "unit_code", nullable = false, length = 20)
     private String unitCode;
 
@@ -45,4 +48,7 @@ public class PurchaseItem {
 
     @Column(name = "expiry_date")
     private LocalDate expiryDate;
+
+    @Column(length = 255)
+    private String remarks;
 }

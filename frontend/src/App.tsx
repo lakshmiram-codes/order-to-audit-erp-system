@@ -10,7 +10,9 @@ import OrdersPage from './features/orders/OrdersPage';
 import InvoicesDispatchPage from './features/invoices/InvoicesDispatchPage';
 import PaymentsPage from './features/payments/PaymentsPage';
 import InventoryPage from './features/inventory/InventoryPage';
+import InventoryItemDetailsPage from './features/inventory/InventoryItemDetailsPage';
 import PurchasesPage from './features/purchases/PurchasesPage';
+import PurchaseDetailsPage from './features/purchases/PurchaseDetailsPage';
 import BomPage from './features/bom/BomPage';
 import ProductionRunsPage from './features/production/ProductionRunsPage';
 import CostingPage from './features/costing/CostingPage';
@@ -82,10 +84,26 @@ export default function App() {
               }
             />
             <Route
+              path="inventory/:id"
+              element={
+                <ProtectedRoute allowedRoles={['ADMIN', 'PRODUCTION_SUPERVISOR', 'ACCOUNTANT_AUDITOR', 'OWNER']}>
+                  <InventoryItemDetailsPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
               path="purchases"
               element={
                 <ProtectedRoute allowedRoles={['ADMIN', 'PRODUCTION_SUPERVISOR', 'ACCOUNTANT_AUDITOR', 'OWNER']}>
                   <PurchasesPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="purchases/:id"
+              element={
+                <ProtectedRoute allowedRoles={['ADMIN', 'PRODUCTION_SUPERVISOR', 'ACCOUNTANT_AUDITOR', 'OWNER']}>
+                  <PurchaseDetailsPage />
                 </ProtectedRoute>
               }
             />
