@@ -1,5 +1,6 @@
 package com.factory.orderaudit.security;
 
+import com.factory.orderaudit.audit.AuditService;
 import com.factory.orderaudit.common.ApiResponse;
 import com.factory.orderaudit.config.AppProperties;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -34,6 +35,7 @@ public class SecurityConfig {
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
     private final AppProperties appProperties;
     private final ObjectMapper objectMapper;
+    private final AuditService auditService;
 
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
@@ -43,12 +45,27 @@ public class SecurityConfig {
                 .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .exceptionHandling(ex -> ex
                         .authenticationEntryPoint((req, res, authEx) -> {
+                            Object jwtErr = req.getAttribute("jwt_auth_error");
+                            String reason = jwtErr != null ? "JWT rejected (" + jwtErr + ")" : "Missing credentials";
+                            auditService.logSecurityEvent(
+                                    "UNAUTHORIZED_ACCESS",
+                                    0L,
+                                    "ANONYMOUS",
+                                    req.getMethod() + " " + req.getRequestURI() + " - " + reason
+                            );
                             res.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
                             res.setContentType(MediaType.APPLICATION_JSON_VALUE);
                             res.getWriter().write(objectMapper.writeValueAsString(
                                     ApiResponse.error("Authentication required", null)));
                         })
                         .accessDeniedHandler((req, res, accessEx) -> {
+                            String actor = req.getUserPrincipal() != null ? req.getUserPrincipal().getName() : "ANONYMOUS";
+                            auditService.logSecurityEvent(
+                                    "ACCESS_DENIED",
+                                    0L,
+                                    actor,
+                                    req.getMethod() + " " + req.getRequestURI() + " - Filter access denied"
+                            );
                             res.setStatus(HttpServletResponse.SC_FORBIDDEN);
                             res.setContentType(MediaType.APPLICATION_JSON_VALUE);
                             res.getWriter().write(objectMapper.writeValueAsString(

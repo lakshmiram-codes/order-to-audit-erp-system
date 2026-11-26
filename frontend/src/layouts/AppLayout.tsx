@@ -72,9 +72,9 @@ export default function AppLayout() {
 
   const visibleNav = NAV_ITEMS.filter((item) => hasRole(...item.roles));
 
-  const handleLogout = () => {
-    logout();
-    navigate('/login');
+  const handleLogout = async () => {
+    await logout();
+    navigate('/login', { replace: true });
   };
 
   return (

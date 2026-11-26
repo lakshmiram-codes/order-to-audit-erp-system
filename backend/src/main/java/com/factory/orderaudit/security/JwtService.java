@@ -56,6 +56,10 @@ public class JwtService {
         Date expiration = claims.getExpiration();
         return username != null
                 && username.equals(userDetails.getUsername())
+                && userDetails.isEnabled()
+                && userDetails.isAccountNonLocked()
+                && userDetails.isAccountNonExpired()
+                && userDetails.isCredentialsNonExpired()
                 && expiration != null
                 && expiration.after(new Date());
     }

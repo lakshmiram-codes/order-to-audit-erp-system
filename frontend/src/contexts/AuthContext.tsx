@@ -1,12 +1,14 @@
-import React, { createContext, useContext, useState, useCallback } from 'react';
+import React, { createContext, useContext, useState, useCallback, useEffect } from 'react';
 import { api } from '../api/client';
 import { ApiResponse, AuthUser, RoleName } from '../types';
 
 interface AuthContextValue {
   user: AuthUser | null;
   token: string | null;
+  loading: boolean;
+  isAuthenticated: boolean;
   login: (username: string, password: string) => Promise<AuthUser>;
-  logout: () => void;
+  logout: () => Promise<void>;
   hasRole: (...roles: RoleName[]) => boolean;
 }
 
@@ -14,14 +16,66 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [token, setToken] = useState<string | null>(() => localStorage.getItem('erp_token'));
-  const [user, setUser] = useState<AuthUser | null>(() => {
-    const raw = localStorage.getItem('erp_user');
-    return raw ? JSON.parse(raw) : null;
-  });
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [loading, setLoading] = useState<boolean>(() => Boolean(localStorage.getItem('erp_token')));
+
+  const clearSession = useCallback(() => {
+    localStorage.removeItem('erp_token');
+    localStorage.removeItem('erp_user');
+    setToken(null);
+    setUser(null);
+  }, []);
+
+  // Always verify token and hydrate authoritative user + roles from backend (/auth/me)
+  // rather than trusting mutable browser storage role values.
+  useEffect(() => {
+    let active = true;
+    const verifySession = async () => {
+      if (!token) {
+        if (active) {
+          setUser(null);
+          setLoading(false);
+        }
+        return;
+      }
+      try {
+        const res = await api.get<ApiResponse<AuthUser & { id?: number }>>('/auth/me');
+        if (!active) return;
+        const me = res.data.data;
+        setUser({
+          userId: me.userId ?? me.id ?? 0,
+          username: me.username,
+          fullName: me.fullName,
+          email: me.email,
+          roles: me.roles,
+        });
+      } catch {
+        if (active) {
+          clearSession();
+        }
+      } finally {
+        if (active) {
+          setLoading(false);
+        }
+      }
+    };
+    verifySession();
+    return () => {
+      active = false;
+    };
+  }, [token, clearSession]);
+
+  useEffect(() => {
+    const onUnauthorized = () => {
+      clearSession();
+    };
+    window.addEventListener('erp:unauthorized', onUnauthorized);
+    return () => window.removeEventListener('erp:unauthorized', onUnauthorized);
+  }, [clearSession]);
 
   const login = useCallback(async (username: string, password: string) => {
     const res = await api.post<ApiResponse<AuthUser & { token: string }>>('/auth/login', {
-      username,
+      username: username.trim(),
       password,
     });
     const payload = res.data.data;
@@ -32,19 +86,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       email: payload.email,
       roles: payload.roles,
     };
+    // Trade-off: JWT is stored in localStorage for SPA Bearer authorization;
+    // roles are re-verified via /auth/me on reload and enforced per-request on backend.
     localStorage.setItem('erp_token', payload.token);
-    localStorage.setItem('erp_user', JSON.stringify(authUser));
     setToken(payload.token);
     setUser(authUser);
+    setLoading(false);
     return authUser;
   }, []);
 
-  const logout = useCallback(() => {
-    localStorage.removeItem('erp_token');
-    localStorage.removeItem('erp_user');
-    setToken(null);
-    setUser(null);
-  }, []);
+  const logout = useCallback(async () => {
+    try {
+      if (localStorage.getItem('erp_token')) {
+        await api.post('/auth/logout');
+      }
+    } catch {
+      // Ignore network/expiry errors on logout; client token removal still proceeds
+    } finally {
+      clearSession();
+    }
+  }, [clearSession]);
 
   const hasRole = useCallback(
     (...roles: RoleName[]) => {
@@ -55,7 +116,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   return (
-    <AuthContext.Provider value={{ user, token, login, logout, hasRole }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        token,
+        loading,
+        isAuthenticated: Boolean(token && user),
+        login,
+        logout,
+        hasRole,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

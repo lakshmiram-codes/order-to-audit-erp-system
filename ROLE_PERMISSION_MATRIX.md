@@ -1,8 +1,8 @@
 # Role Permission Matrix (RBAC)
 
 Authorization is enforced in two layers:
-1. **Backend (Authoritative):** Spring Security stateless JWT filter + `@PreAuthorize` annotations on every controller endpoint, plus service-layer row scoping in `CustomerService` and `SalesOrderService`.
-2. **Frontend (UX Guard):** `ProtectedRoute` route guards and role-filtered sidebar navigation in `AppLayout.tsx`.
+1. **Backend (Authoritative):** Spring Security stateless JWT filter (`JwtAuthenticationFilter` verifying signature, expiry, and live `UserDetails` active/enabled status from PostgreSQL) + `@PreAuthorize` annotations on every controller endpoint, plus service-layer row scoping in `CustomerService`, `SalesOrderService`, `InvoiceService`, and `UserService`.
+2. **Frontend (UX Guard):** `AuthContext` verifies active tokens via `GET /api/auth/me` (never trusting tampered `localStorage` role state), `ProtectedRoute` route guards redirect unauthenticated/unauthorized users, and `AppLayout.tsx` filters navigation by role.
 
 **Role Legend:** `SALESMAN` | `ADMIN` | `PRODUCTION_SUPERVISOR` | `ACCOUNTANT_AUDITOR` | `OWNER`
 
@@ -12,9 +12,10 @@ Authorization is enforced in two layers:
 
 | Module / Action | SALESMAN | ADMIN | PRODUCTION_SUPERVISOR | ACCOUNTANT_AUDITOR | OWNER |
 | --- | :---: | :---: | :---: | :---: | :---: |
-| **Login & Profile (`/api/auth/login`, `/api/auth/me`)** | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **List Users (`/api/users`)** | ❌ | ✅ | ❌ | ✅ (RO) | ✅ (RO) |
-| **View Customers (`/api/customers`)** | ✅ (Assigned only) | ✅ (All) | ❌ | ❌ | ✅ (All) |
+| **Login (`POST /api/auth/login`), Profile (`/api/auth/me`), Logout (`/api/auth/logout`), Own Password (`/api/auth/change-password`)** | ✅ | ✅ | ✅ | ✅ | ✅ |
+| **List Users (`GET /api/users`)** | ❌ | ✅ | ❌ | ✅ (RO) | ✅ (RO) |
+| **Manage Users, Roles, Status & Passwords (`POST/PATCH/PUT /api/users/**`)** | ❌ | ✅ (Non-OWNER accounts) | ❌ | ❌ | ✅ (All accounts) |
+| **View Customers (`GET /api/customers`)** | ✅ (Assigned only) | ✅ (All) | ❌ | ✅ (Read-only for receivables/audit) | ✅ (All) |
 | **Create / Update Customers & Custom Prices** | ❌ | ✅ | ❌ | ❌ | ❌ |
 | **View Products, Prices & Units (`/api/products`, `/api/units`)** | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **Create / Update Products, Pack Sizes & Product Prices** | ❌ | ✅ | ❌ | ❌ | ❌ |
@@ -40,7 +41,7 @@ Authorization is enforced in two layers:
 | **Executive Dashboard, 16 Reports & CSV/XLSX/PDF Exports** | ❌ | ✅ | ✅ | ✅ (RO) | ✅ |
 | **View Audit Trail (`/api/audit-logs`)** | ❌ | ✅ | ❌ | ✅ (RO) | ✅ |
 
-*(RO = Strictly Read-Only; all state-changing `POST`/`PUT`/`PATCH` endpoints return HTTP `403 Forbidden` for `ACCOUNTANT_AUDITOR` and `OWNER`.)*
+*(RO = Strictly Read-Only; state-changing `POST`/`PUT`/`PATCH` business transaction endpoints return HTTP `403 Forbidden` for `ACCOUNTANT_AUDITOR` and `OWNER`.)*
 
 ---
 
@@ -48,8 +49,11 @@ Authorization is enforced in two layers:
 
 | Controller | Endpoint Pattern | `@PreAuthorize` Rule |
 | --- | --- | --- |
+| `AuthController` | `POST /api/auth/login`, `GET /api/health` | Public (`permitAll`) |
+| `AuthController` | `GET /api/auth/me`, `POST /api/auth/logout`, `POST /api/auth/change-password` | Authenticated |
 | `UserController` | `GET /api/users` | `hasAnyRole('ADMIN','OWNER','ACCOUNTANT_AUDITOR')` |
-| `CustomerController` | `GET /api/customers`, `/{id}`, `/{customerId}/price/{productId}` | Authenticated (`CustomerService` enforces `SALESMAN` assigned-customer ownership) |
+| `UserController` | `POST /api/users`, `PATCH /{id}/status`, `PUT /{id}/roles`, `POST /{id}/reset-password` | `hasAnyRole('ADMIN','OWNER')` (`UserService` restricts `OWNER` management & role escalation to `OWNER` and blocks self-role/self-deactivation) |
+| `CustomerController` | `GET /api/customers`, `/{id}`, `/{customerId}/price/{productId}` | `hasAnyRole('SALESMAN','ADMIN','OWNER','ACCOUNTANT_AUDITOR')` (`CustomerService` enforces `SALESMAN` assigned-customer ownership) |
 | `CustomerController` | `POST/PUT /api/customers/**` | `hasRole('ADMIN')` |
 | `ProductController` | `GET /api/products/**`, `GET /api/units` | Authenticated |
 | `ProductController` | `POST/PUT /api/products/**` (incl. `/pack-sizes`, `/prices`) | `hasRole('ADMIN')` |
@@ -57,9 +61,9 @@ Authorization is enforced in two layers:
 | `SupplierController` | `POST /api/suppliers` | `hasRole('ADMIN')` |
 | `PurchaseController` | `GET /api/purchases/**` | `hasAnyRole('ADMIN','PRODUCTION_SUPERVISOR','ACCOUNTANT_AUDITOR','OWNER')` |
 | `PurchaseController` | `POST /api/purchases/**` | `hasAnyRole('ADMIN','PRODUCTION_SUPERVISOR')` |
-| `InventoryController` | `GET /api/inventory/**` (`reconciliation` restricted to `ADMIN`, `PRODUCTION_SUPERVISOR`, `ACCOUNTANT_AUDITOR`, `OWNER`) | Authenticated / Role-checked |
+| `InventoryController` | `GET /api/inventory/items`, `/summary`, `/alerts`, `/ledger`, `/reconciliation` | `hasAnyRole('ADMIN','PRODUCTION_SUPERVISOR','ACCOUNTANT_AUDITOR','OWNER')` |
 | `InventoryController` | `POST /api/inventory/items`, `/adjustments`, `/reconcile/{itemId}` | `hasAnyRole('ADMIN','PRODUCTION_SUPERVISOR')` |
-| `BomController` | `GET /api/boms/**` | Authenticated |
+| `BomController` | `GET /api/boms/**` | `hasAnyRole('ADMIN','PRODUCTION_SUPERVISOR','ACCOUNTANT_AUDITOR','OWNER')` |
 | `BomController` | `POST /api/boms`, `PATCH /api/boms/{id}/active` | `hasAnyRole('ADMIN','PRODUCTION_SUPERVISOR')` |
 | `ProductionController` | `GET /api/production-runs/**` | `hasAnyRole('ADMIN','PRODUCTION_SUPERVISOR','ACCOUNTANT_AUDITOR','OWNER')` |
 | `ProductionController` | `POST /api/production-runs/**` | `hasAnyRole('ADMIN','PRODUCTION_SUPERVISOR')` |

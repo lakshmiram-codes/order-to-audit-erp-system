@@ -6,6 +6,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -18,9 +19,22 @@ public class AuditService {
     public void log(String entityType, Long entityId, String action, String details) {
         AuditLog log = new AuditLog();
         log.setEntityType(entityType);
-        log.setEntityId(entityId);
+        log.setEntityId(entityId != null ? entityId : 0L);
         log.setAction(action);
-        log.setActorUsername(resolveCurrentUsername());
+        log.setActorUsername(truncate(resolveCurrentUsername(), 60));
+        log.setDetails(details);
+        auditLogRepository.save(log);
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void logSecurityEvent(String action, Long entityId, String actorUsername, String details) {
+        AuditLog log = new AuditLog();
+        log.setEntityType("AUTH");
+        log.setEntityId(entityId != null ? entityId : 0L);
+        log.setAction(truncate(action, 40));
+        log.setActorUsername(truncate(
+                (actorUsername != null && !actorUsername.isBlank()) ? actorUsername.trim() : resolveCurrentUsername(),
+                60));
         log.setDetails(details);
         auditLogRepository.save(log);
     }
@@ -38,5 +52,10 @@ public class AuditService {
             return "SYSTEM";
         }
         return auth.getName();
+    }
+
+    private String truncate(String value, int maxLen) {
+        if (value == null) return "";
+        return value.length() <= maxLen ? value : value.substring(0, maxLen);
     }
 }

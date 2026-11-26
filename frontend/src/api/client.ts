@@ -20,10 +20,16 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 401 && !window.location.pathname.includes('/login')) {
+    const status = error.response?.status;
+    const requestUrl: string = error.config?.url || '';
+    const isAuthAttempt = requestUrl.includes('/auth/login');
+    if (status === 401 && !isAuthAttempt) {
       localStorage.removeItem('erp_token');
       localStorage.removeItem('erp_user');
-      window.location.href = '/login';
+      window.dispatchEvent(new Event('erp:unauthorized'));
+      if (!window.location.pathname.startsWith('/login')) {
+        window.location.replace('/login');
+      }
     }
     return Promise.reject(error);
   }

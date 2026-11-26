@@ -1,15 +1,15 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Location, useLocation, useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Factory, Lock, User as UserIcon } from 'lucide-react';
+import { Eye, EyeOff, Factory, Lock, User as UserIcon } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { extractErrorMessage } from '../api/client';
 import { AlertBanner } from '../components/ui';
 
 const loginSchema = z.object({
-  username: z.string().min(1, 'Username is required'),
+  username: z.string().trim().min(1, 'Username or email is required'),
   password: z.string().min(1, 'Password is required'),
 });
 
@@ -27,8 +27,16 @@ const DEMO_ACCOUNTS = [
 export default function LoginPage() {
   const { login } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+
+  const requestedFrom = (location.state as { from?: Location } | null)?.from;
+  const requestedPath =
+    requestedFrom && requestedFrom.pathname !== '/login' && requestedFrom.pathname !== '/access-denied'
+      ? `${requestedFrom.pathname}${requestedFrom.search || ''}`
+      : null;
 
   const {
     register,
@@ -44,14 +52,16 @@ export default function LoginPage() {
     setLoading(true);
     try {
       const u = await login(data.username, data.password);
-      if (u.roles.includes('SALESMAN')) {
-        navigate('/orders/new');
+      if (requestedPath) {
+        navigate(requestedPath, { replace: true });
+      } else if (u.roles.includes('SALESMAN')) {
+        navigate('/orders/new', { replace: true });
       } else if (u.roles.includes('PRODUCTION_SUPERVISOR')) {
-        navigate('/production');
+        navigate('/production', { replace: true });
       } else if (u.roles.includes('ACCOUNTANT_AUDITOR')) {
-        navigate('/reports');
+        navigate('/reports', { replace: true });
       } else {
-        navigate('/dashboard');
+        navigate('/dashboard', { replace: true });
       }
     } catch (err) {
       setError(extractErrorMessage(err));
@@ -85,7 +95,7 @@ export default function LoginPage() {
 
           <div className="mt-6">
             <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-2.5">
-              Demo Role Accounts (Password: <code className="text-blue-700 font-mono">Password@123</code>)
+              Demo Role Accounts (Dev Profile)
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               {DEMO_ACCOUNTS.map((acc) => (
@@ -106,18 +116,21 @@ export default function LoginPage() {
         {/* Right login form */}
         <div className="p-7 flex flex-col justify-center bg-white">
           <h2 className="text-lg font-bold text-slate-900">Sign in to ERP</h2>
-          <p className="text-xs text-slate-500 mt-1 mb-5">Enter credentials or select a demo account to pre-fill.</p>
+          <p className="text-xs text-slate-500 mt-1 mb-5">Enter your username or email and password to continue.</p>
 
           {error && <AlertBanner type="error" message={error} onDismiss={() => setError(null)} />}
 
           <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">Username</label>
+              <label className="block text-xs font-semibold text-slate-700 uppercase mb-1">
+                Username or Email
+              </label>
               <div className="relative">
                 <UserIcon className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
                 <input
                   {...register('username')}
-                  placeholder="e.g. admin, salesman_a, supervisor"
+                  autoComplete="username"
+                  placeholder="e.g. admin or admin@cauverysnacks.in"
                   className="w-full pl-9 pr-3 py-2 border border-slate-300 rounded-md text-sm text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
               </div>
@@ -129,11 +142,20 @@ export default function LoginPage() {
               <div className="relative">
                 <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
                 <input
-                  type="password"
+                  type={showPassword ? 'text' : 'password'}
                   {...register('password')}
+                  autoComplete="current-password"
                   placeholder="••••••••"
-                  className="w-full pl-9 pr-3 py-2 border border-slate-300 rounded-md text-sm text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full pl-9 pr-10 py-2 border border-slate-300 rounded-md text-sm text-slate-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  className="absolute right-2.5 top-2 p-0.5 text-slate-400 hover:text-slate-600"
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
               </div>
               {errors.password && <p className="text-xs text-rose-600 mt-1">{errors.password.message}</p>}
             </div>

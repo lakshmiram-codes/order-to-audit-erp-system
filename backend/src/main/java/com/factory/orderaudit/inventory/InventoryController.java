@@ -22,6 +22,7 @@ public class InventoryController {
     private final InventoryService inventoryService;
 
     @GetMapping("/items")
+    @PreAuthorize("hasAnyRole('ADMIN','PRODUCTION_SUPERVISOR','ACCOUNTANT_AUDITOR','OWNER')")
     public ApiResponse<List<InventoryItemDto>> listItems(@RequestParam(required = false) InventoryItemType itemType) {
         return ApiResponse.ok(inventoryService.listItems(itemType));
     }
@@ -34,6 +35,7 @@ public class InventoryController {
     }
 
     @GetMapping("/summary")
+    @PreAuthorize("hasAnyRole('ADMIN','PRODUCTION_SUPERVISOR','ACCOUNTANT_AUDITOR','OWNER')")
     public ApiResponse<List<StockSummaryDto>> getSummary(
             @RequestParam(required = false) InventoryItemType itemType,
             @RequestParam(required = false) String search
@@ -42,11 +44,13 @@ public class InventoryController {
     }
 
     @GetMapping("/alerts")
+    @PreAuthorize("hasAnyRole('ADMIN','PRODUCTION_SUPERVISOR','ACCOUNTANT_AUDITOR','OWNER')")
     public ApiResponse<List<StockSummaryDto>> getLowStockAlerts() {
         return ApiResponse.ok(inventoryService.getLowStockAlerts());
     }
 
     @GetMapping("/ledger")
+    @PreAuthorize("hasAnyRole('ADMIN','PRODUCTION_SUPERVISOR','ACCOUNTANT_AUDITOR','OWNER')")
     public ApiResponse<PageResponse<StockLedgerDto>> getLedger(
             @RequestParam(required = false) Long itemId,
             @RequestParam(required = false) InventoryItemType itemType,

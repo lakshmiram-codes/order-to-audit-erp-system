@@ -24,11 +24,13 @@ public class CustomerController {
     private final PricingService pricingService;
 
     @GetMapping
+    @PreAuthorize("hasAnyRole('SALESMAN','ADMIN','OWNER','ACCOUNTANT_AUDITOR')")
     public ApiResponse<List<CustomerDto>> listCustomers() {
         return ApiResponse.ok(customerService.listForCurrentUser());
     }
 
     @GetMapping("/{id}")
+    @PreAuthorize("hasAnyRole('SALESMAN','ADMIN','OWNER','ACCOUNTANT_AUDITOR')")
     public ApiResponse<CustomerDto> getCustomer(@PathVariable Long id) {
         return ApiResponse.ok(CustomerDto.from(customerService.getByIdForCurrentUser(id)));
     }
@@ -55,6 +57,7 @@ public class CustomerController {
     }
 
     @GetMapping("/{customerId}/price/{productId}")
+    @PreAuthorize("hasAnyRole('SALESMAN','ADMIN','OWNER','ACCOUNTANT_AUDITOR')")
     public ApiResponse<Map<String, BigDecimal>> resolvePrice(
             @PathVariable Long customerId,
             @PathVariable Long productId

@@ -19,11 +19,13 @@ public class BomController {
     private final BomService bomService;
 
     @GetMapping
+    @PreAuthorize("hasAnyRole('ADMIN','PRODUCTION_SUPERVISOR','ACCOUNTANT_AUDITOR','OWNER')")
     public ApiResponse<List<BomDto>> list() {
         return ApiResponse.ok(bomService.listAll());
     }
 
     @GetMapping("/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN','PRODUCTION_SUPERVISOR','ACCOUNTANT_AUDITOR','OWNER')")
     public ApiResponse<BomDto> get(@PathVariable Long id) {
         return ApiResponse.ok(bomService.get(id));
     }

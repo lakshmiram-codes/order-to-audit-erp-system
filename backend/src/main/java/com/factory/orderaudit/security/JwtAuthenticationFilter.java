@@ -46,10 +46,13 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                     );
                     authToken.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
                     SecurityContextHolder.getContext().setAuthentication(authToken);
+                } else {
+                    request.setAttribute("jwt_auth_error", "InactiveOrInvalidToken");
                 }
             }
-        } catch (Exception ignored) {
-            // Invalid or expired JWT leaves SecurityContext unauthenticated; entry point returns 401
+        } catch (Exception ex) {
+            // Leave SecurityContext unauthenticated; entry point returns 401 without exposing or logging token
+            request.setAttribute("jwt_auth_error", ex.getClass().getSimpleName());
         }
 
         filterChain.doFilter(request, response);

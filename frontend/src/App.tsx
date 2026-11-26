@@ -150,6 +150,38 @@ export default function App() {
                 </ProtectedRoute>
               }
             />
+            <Route
+              path="salesman/*"
+              element={
+                <ProtectedRoute allowedRoles={['SALESMAN']}>
+                  <Navigate to="/orders/new" replace />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="admin/*"
+              element={
+                <ProtectedRoute allowedRoles={['ADMIN']}>
+                  <Navigate to="/dashboard" replace />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="accountant/*"
+              element={
+                <ProtectedRoute allowedRoles={['ACCOUNTANT_AUDITOR']}>
+                  <Navigate to="/reports" replace />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="owner/*"
+              element={
+                <ProtectedRoute allowedRoles={['OWNER']}>
+                  <Navigate to="/dashboard" replace />
+                </ProtectedRoute>
+              }
+            />
           </Route>
           <Route path="*" element={<Navigate to="/dashboard" replace />} />
         </Routes>

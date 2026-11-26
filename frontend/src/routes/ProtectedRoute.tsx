@@ -1,6 +1,7 @@
 import React from 'react';
-import { Navigate } from 'react-router-dom';
+import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
+import { LoadingSpinner } from '../components/ui';
 import { RoleName } from '../types';
 
 export default function ProtectedRoute({
@@ -10,14 +11,19 @@ export default function ProtectedRoute({
   children: React.ReactNode;
   allowedRoles?: RoleName[];
 }) {
-  const { user, token, hasRole } = useAuth();
+  const { user, token, loading, hasRole } = useAuth();
+  const location = useLocation();
+
+  if (loading) {
+    return <LoadingSpinner />;
+  }
 
   if (!token || !user) {
-    return <Navigate to="/login" replace />;
+    return <Navigate to="/login" state={{ from: location }} replace />;
   }
 
   if (allowedRoles && allowedRoles.length > 0 && !hasRole(...allowedRoles)) {
-    return <Navigate to="/access-denied" replace />;
+    return <Navigate to="/access-denied" state={{ attemptedPath: location.pathname }} replace />;
   }
 
   return <>{children}</>;
