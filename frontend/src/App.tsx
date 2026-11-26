@@ -15,8 +15,11 @@ import BomPage from './features/bom/BomPage';
 import ProductionRunsPage from './features/production/ProductionRunsPage';
 import CostingPage from './features/costing/CostingPage';
 import CustomersPage from './features/customers/CustomersPage';
+import CustomerDetailsPage from './features/customers/CustomerDetailsPage';
 import ProductsPage from './features/products/ProductsPage';
+import ProductDetailsPage from './features/products/ProductDetailsPage';
 import SuppliersPage from './features/suppliers/SuppliersPage';
+import SupplierDetailsPage from './features/suppliers/SupplierDetailsPage';
 import ReportsCenterPage from './features/reports/ReportsCenterPage';
 import AuditLogsPage from './features/reports/AuditLogsPage';
 
@@ -119,6 +122,14 @@ export default function App() {
               }
             />
             <Route
+              path="customers/:id"
+              element={
+                <ProtectedRoute allowedRoles={['SALESMAN', 'ADMIN', 'OWNER', 'ACCOUNTANT_AUDITOR']}>
+                  <CustomerDetailsPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
               path="products"
               element={
                 <ProtectedRoute allowedRoles={['SALESMAN', 'ADMIN', 'PRODUCTION_SUPERVISOR', 'ACCOUNTANT_AUDITOR', 'OWNER']}>
@@ -127,10 +138,26 @@ export default function App() {
               }
             />
             <Route
+              path="products/:id"
+              element={
+                <ProtectedRoute allowedRoles={['SALESMAN', 'ADMIN', 'PRODUCTION_SUPERVISOR', 'ACCOUNTANT_AUDITOR', 'OWNER']}>
+                  <ProductDetailsPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
               path="suppliers"
               element={
                 <ProtectedRoute allowedRoles={['ADMIN', 'PRODUCTION_SUPERVISOR', 'ACCOUNTANT_AUDITOR', 'OWNER']}>
                   <SuppliersPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="suppliers/:id"
+              element={
+                <ProtectedRoute allowedRoles={['ADMIN', 'PRODUCTION_SUPERVISOR', 'ACCOUNTANT_AUDITOR', 'OWNER']}>
+                  <SupplierDetailsPage />
                 </ProtectedRoute>
               }
             />

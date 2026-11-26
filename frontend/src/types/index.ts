@@ -29,11 +29,14 @@ export interface PageResponse<T> {
   last: boolean;
 }
 
+export type ProductType = 'RAW_MATERIAL' | 'PACKAGING_MATERIAL' | 'FINISHED_GOOD';
+
 export interface ProductPackSize {
   id: number;
   productId: number;
   packLabel: string;
   netWeightGrams: number;
+  unitCode: string;
   packetsPerCarton: number;
   sellingPrice: number;
   availableStock: number;
@@ -45,30 +48,77 @@ export interface Product {
   sku: string;
   name: string;
   category: string;
+  productType: ProductType;
+  description?: string;
   hsnCode: string;
   gstRate: number;
   baseSellingPrice: number;
   unitCode: string;
   packWeightGrams?: number;
   packetsPerCarton: number;
+  reorderLevel: number;
   availableStock: number;
   active: boolean;
   packSizes?: ProductPackSize[];
 }
 
+export interface ProductPrice {
+  id: number;
+  productId: number;
+  packSizeId?: number;
+  packLabel?: string;
+  priceListName: string;
+  unitPrice: number;
+  effectiveFrom: string;
+  effectiveTo?: string;
+  active: boolean;
+}
+
+export interface UnitOfMeasure {
+  code: string;
+  name: string;
+  category: string;
+  baseUnitCode: string;
+  conversionToBase: number;
+}
+
+export type CustomerType = 'RETAILER' | 'DISTRIBUTOR' | 'WHOLESALER' | 'OTHER';
+
 export interface Customer {
   id: number;
   code: string;
   name: string;
-  customerType: 'RETAILER' | 'DISTRIBUTOR';
+  customerType: CustomerType;
   gstin?: string;
+  pan?: string;
+  contactPerson?: string;
+  billingAddress?: string;
+  shippingAddress?: string;
+  city?: string;
   state: string;
   stateCode: string;
+  pincode?: string;
+  country?: string;
   phone?: string;
   email?: string;
+  paymentTerms?: string;
   creditLimit: number;
   assignedSalesmanId?: number;
   assignedSalesmanName?: string;
+  active: boolean;
+}
+
+export interface CustomerPrice {
+  id: number;
+  customerId: number;
+  productId: number;
+  productSku: string;
+  productName: string;
+  packSizeId?: number;
+  packLabel?: string;
+  customPrice: number;
+  effectiveFrom: string;
+  effectiveTo?: string;
   active: boolean;
 }
 
@@ -77,11 +127,15 @@ export interface Supplier {
   code: string;
   name: string;
   gstin?: string;
+  contactPerson?: string;
   state: string;
   stateCode: string;
+  pincode?: string;
   phone?: string;
   email?: string;
   address?: string;
+  paymentTerms?: string;
+  supplierCategory?: string;
   active: boolean;
 }
 

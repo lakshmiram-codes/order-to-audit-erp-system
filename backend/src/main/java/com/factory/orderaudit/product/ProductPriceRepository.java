@@ -6,4 +6,5 @@ import java.util.List;
 
 public interface ProductPriceRepository extends JpaRepository<ProductPrice, Long> {
     List<ProductPrice> findByProductIdAndActiveTrueOrderByEffectiveFromDesc(Long productId);
+    List<ProductPrice> findByProductIdOrderByEffectiveFromDescIdDesc(Long productId);
 }

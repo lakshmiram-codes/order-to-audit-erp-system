@@ -28,6 +28,16 @@ public class Product {
     @Column(nullable = false, length = 60)
     private String category;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "product_type", nullable = false, length = 30)
+    private ProductType productType = ProductType.FINISHED_GOOD;
+
+    @Column(columnDefinition = "TEXT")
+    private String description;
+
+    @Column(name = "reorder_level", nullable = false, precision = 14, scale = 4)
+    private BigDecimal reorderLevel = new BigDecimal("20.0000");
+
     @Column(name = "hsn_code", nullable = false, length = 20)
     private String hsnCode;
 

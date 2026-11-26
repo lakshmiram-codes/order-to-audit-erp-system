@@ -23,6 +23,10 @@ public class ProductPrice {
     @JoinColumn(name = "product_id", nullable = false)
     private Product product;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "pack_size_id")
+    private ProductPackSize packSize;
+
     @Column(name = "price_list_name", nullable = false, length = 60)
     private String priceListName = "STANDARD";
 

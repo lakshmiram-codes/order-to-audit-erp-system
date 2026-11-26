@@ -58,6 +58,9 @@ public class SalesOrderService {
         User currentUser = userService.getCurrentUser();
         Customer customer = customerRepository.findById(req.customerId())
                 .orElseThrow(() -> new ResourceNotFoundException("Customer not found: " + req.customerId()));
+        if (!customer.isActive()) {
+            throw new BusinessException("Cannot create order for inactive customer: " + customer.getName());
+        }
 
         boolean isSalesmanOnly = currentUser.getRoles().stream().allMatch(r -> r.getName() == RoleName.SALESMAN);
         if (isSalesmanOnly && (customer.getAssignedSalesman() == null
@@ -187,6 +190,9 @@ public class SalesOrderService {
         for (OrderItemRequest itemReq : itemRequests) {
             Product product = productRepository.findById(itemReq.productId())
                     .orElseThrow(() -> new ResourceNotFoundException("Product not found: " + itemReq.productId()));
+            if (!product.isActive()) {
+                throw new BusinessException("Cannot order inactive product: " + product.getName());
+            }
 
             ProductPackSize packSize = null;
             if (itemReq.packSizeId() != null) {
@@ -194,6 +200,9 @@ public class SalesOrderService {
                         .orElseThrow(() -> new ResourceNotFoundException("Pack size not found: " + itemReq.packSizeId()));
                 if (!packSize.getProduct().getId().equals(product.getId())) {
                     throw new BusinessException("Pack size does not belong to product " + product.getName());
+                }
+                if (!packSize.isActive()) {
+                    throw new BusinessException("Cannot order inactive pack size: " + packSize.getPackLabel());
                 }
             }
 
@@ -208,10 +217,9 @@ public class SalesOrderService {
             BigDecimal unitPrice;
             if (allowPriceOverride && itemReq.unitPriceOverride() != null) {
                 unitPrice = itemReq.unitPriceOverride().setScale(2, RoundingMode.HALF_UP);
-            } else if (packSize != null && packSize.getSellingPrice().compareTo(product.getBaseSellingPrice()) != 0) {
-                unitPrice = packSize.getSellingPrice().setScale(2, RoundingMode.HALF_UP);
             } else {
-                unitPrice = pricingService.resolveUnitPrice(customerId, product.getId(), orderDate);
+                unitPrice = pricingService.resolveUnitPrice(
+                        customerId, product.getId(), packSize != null ? packSize.getId() : null, orderDate);
             }
 
             BigDecimal lineSubtotal = qtyInProductUnit.multiply(unitPrice).setScale(2, RoundingMode.HALF_UP);

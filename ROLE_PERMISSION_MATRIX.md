@@ -53,12 +53,12 @@ Authorization is enforced in two layers:
 | `AuthController` | `GET /api/auth/me`, `POST /api/auth/logout`, `POST /api/auth/change-password` | Authenticated |
 | `UserController` | `GET /api/users` | `hasAnyRole('ADMIN','OWNER','ACCOUNTANT_AUDITOR')` |
 | `UserController` | `POST /api/users`, `PATCH /{id}/status`, `PUT /{id}/roles`, `POST /{id}/reset-password` | `hasAnyRole('ADMIN','OWNER')` (`UserService` restricts `OWNER` management & role escalation to `OWNER` and blocks self-role/self-deactivation) |
-| `CustomerController` | `GET /api/customers`, `/{id}`, `/{customerId}/price/{productId}` | `hasAnyRole('SALESMAN','ADMIN','OWNER','ACCOUNTANT_AUDITOR')` (`CustomerService` enforces `SALESMAN` assigned-customer ownership) |
-| `CustomerController` | `POST/PUT /api/customers/**` | `hasRole('ADMIN')` |
-| `ProductController` | `GET /api/products/**`, `GET /api/units` | Authenticated |
-| `ProductController` | `POST/PUT /api/products/**` (incl. `/pack-sizes`, `/prices`) | `hasRole('ADMIN')` |
+| `CustomerController` | `GET /api/customers`, `/{id}`, `/{id}/prices`, `/{customerId}/price/{productId}` | `hasAnyRole('SALESMAN','ADMIN','OWNER','ACCOUNTANT_AUDITOR')` (`CustomerService` enforces `SALESMAN` assigned-customer ownership) |
+| `CustomerController` | `POST/PUT /api/customers/**`, `PATCH /{id}/status`, `PATCH /prices/{priceId}/status` | `hasRole('ADMIN')` |
+| `ProductController` | `GET /api/products/**`, `GET /api/units` | Authenticated (all 5 roles) |
+| `ProductController` | `POST/PUT/PATCH /api/products/**` (incl. `/status`, `/pack-sizes/**`, `/prices/**`) | `hasRole('ADMIN')` |
 | `SupplierController` | `GET /api/suppliers/**` | `hasAnyRole('ADMIN','PRODUCTION_SUPERVISOR','ACCOUNTANT_AUDITOR','OWNER')` |
-| `SupplierController` | `POST /api/suppliers` | `hasRole('ADMIN')` |
+| `SupplierController` | `POST /api/suppliers`, `PUT /api/suppliers/{id}`, `PATCH /api/suppliers/{id}/status` | `hasRole('ADMIN')` |
 | `PurchaseController` | `GET /api/purchases/**` | `hasAnyRole('ADMIN','PRODUCTION_SUPERVISOR','ACCOUNTANT_AUDITOR','OWNER')` |
 | `PurchaseController` | `POST /api/purchases/**` | `hasAnyRole('ADMIN','PRODUCTION_SUPERVISOR')` |
 | `InventoryController` | `GET /api/inventory/items`, `/summary`, `/alerts`, `/ledger`, `/reconciliation` | `hasAnyRole('ADMIN','PRODUCTION_SUPERVISOR','ACCOUNTANT_AUDITOR','OWNER')` |

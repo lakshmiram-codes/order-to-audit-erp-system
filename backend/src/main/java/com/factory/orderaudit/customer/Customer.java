@@ -33,17 +33,41 @@ public class Customer {
     @Column(length = 20)
     private String gstin;
 
+    @Column(length = 15)
+    private String pan;
+
+    @Column(name = "contact_person", length = 120)
+    private String contactPerson;
+
+    @Column(name = "billing_address", columnDefinition = "TEXT")
+    private String billingAddress;
+
+    @Column(name = "shipping_address", columnDefinition = "TEXT")
+    private String shippingAddress;
+
+    @Column(length = 80)
+    private String city;
+
     @Column(nullable = false, length = 80)
     private String state;
 
     @Column(name = "state_code", nullable = false, length = 10)
     private String stateCode;
 
+    @Column(length = 15)
+    private String pincode;
+
+    @Column(nullable = false, length = 80)
+    private String country = "India";
+
     @Column(length = 20)
     private String phone;
 
     @Column(length = 120)
     private String email;
+
+    @Column(name = "payment_terms", nullable = false, length = 100)
+    private String paymentTerms = "Net 30";
 
     @Column(name = "credit_limit", nullable = false, precision = 14, scale = 2)
     private BigDecimal creditLimit = BigDecimal.ZERO;

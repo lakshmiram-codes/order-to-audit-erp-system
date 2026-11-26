@@ -61,10 +61,25 @@ class UnitConversionServiceTest {
     }
 
     @Test
-    void rejectsIncompatibleUnits() {
+    void convertsVolumeAndPieceUnitsPrecisely() {
+        when(unitRepository.findById("litre")).thenReturn(Optional.of(uom("litre", "VOLUME", "ml", "1000")));
+        when(unitRepository.findById("ml")).thenReturn(Optional.of(uom("ml", "VOLUME", "ml", "1")));
+
+        assertEquals(0, new BigDecimal("10500.0000").compareTo(service.convert(new BigDecimal("10.5"), "litre", "ml")));
+        assertEquals(0, new BigDecimal("0.2500").compareTo(service.convert(new BigDecimal("250"), "ml", "litre")));
+        assertEquals(0, new BigDecimal("25.0000").compareTo(service.convert(new BigDecimal("25"), "piece", "piece")));
+    }
+
+    @Test
+    void rejectsIncompatibleUnitsAcrossAllCategories() {
         when(unitRepository.findById("kg")).thenReturn(Optional.of(uom("kg", "WEIGHT", "g", "1000")));
         when(unitRepository.findById("litre")).thenReturn(Optional.of(uom("litre", "VOLUME", "ml", "1000")));
+        when(unitRepository.findById("piece")).thenReturn(Optional.of(uom("piece", "COUNT", "piece", "1")));
+        when(unitRepository.findById("packet")).thenReturn(Optional.of(uom("packet", "COUNT", "packet", "1")));
 
         assertThrows(BusinessException.class, () -> service.convert(BigDecimal.TEN, "kg", "litre"));
+        assertThrows(BusinessException.class, () -> service.convert(BigDecimal.TEN, "kg", "packet"));
+        assertThrows(BusinessException.class, () -> service.convert(BigDecimal.TEN, "litre", "piece"));
+        assertThrows(BusinessException.class, () -> service.convert(BigDecimal.TEN, "piece", "packet"));
     }
 }

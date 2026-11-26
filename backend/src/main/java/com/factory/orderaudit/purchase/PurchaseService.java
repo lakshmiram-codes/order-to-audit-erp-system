@@ -40,6 +40,9 @@ public class PurchaseService {
         User currentUser = userService.getCurrentUser();
         Supplier supplier = supplierRepository.findById(req.supplierId())
                 .orElseThrow(() -> new ResourceNotFoundException("Supplier not found: " + req.supplierId()));
+        if (!supplier.isActive()) {
+            throw new BusinessException("Cannot create purchase for inactive supplier: " + supplier.getName());
+        }
 
         Purchase purchase = new Purchase();
         purchase.setPurchaseNumber("PO-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase());
@@ -54,6 +57,9 @@ public class PurchaseService {
         for (PurchaseItemRequest itemReq : req.items()) {
             InventoryItem item = inventoryItemRepository.findById(itemReq.inventoryItemId())
                     .orElseThrow(() -> new ResourceNotFoundException("Inventory item not found: " + itemReq.inventoryItemId()));
+            if (!item.isActive() || (item.getProduct() != null && !item.getProduct().isActive())) {
+                throw new BusinessException("Cannot purchase inactive item or product: " + item.getName());
+            }
             String unit = (itemReq.unitCode() != null && !itemReq.unitCode().isBlank())
                     ? itemReq.unitCode().trim().toLowerCase()
                     : item.getUnitCode();

@@ -28,6 +28,9 @@ public class ProductPackSize {
     @Column(name = "net_weight_grams", nullable = false, precision = 12, scale = 3)
     private BigDecimal netWeightGrams;
 
+    @Column(name = "unit_code", nullable = false, length = 20)
+    private String unitCode = "packet";
+
     @Column(name = "packets_per_carton", nullable = false)
     private int packetsPerCarton = 20;
 

@@ -27,11 +27,17 @@ public class Supplier {
     @Column(length = 20)
     private String gstin;
 
+    @Column(name = "contact_person", length = 120)
+    private String contactPerson;
+
     @Column(nullable = false, length = 80)
     private String state;
 
     @Column(name = "state_code", nullable = false, length = 10)
     private String stateCode;
+
+    @Column(length = 15)
+    private String pincode;
 
     @Column(length = 20)
     private String phone;
@@ -41,6 +47,12 @@ public class Supplier {
 
     @Column(columnDefinition = "TEXT")
     private String address;
+
+    @Column(name = "payment_terms", nullable = false, length = 100)
+    private String paymentTerms = "Net 30";
+
+    @Column(name = "supplier_category", nullable = false, length = 40)
+    private String supplierCategory = "RAW_MATERIAL";
 
     @Column(nullable = false)
     private boolean active = true;

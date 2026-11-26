@@ -59,11 +59,15 @@ public class BenchmarkDataSeeder implements ApplicationRunner {
         supplier.setCode("SUP-TRICHY");
         supplier.setName("Trichy Agro Mills Pvt. Ltd.");
         supplier.setGstin("33AAACT9876K1Z2");
+        supplier.setContactPerson("Sundararajan K");
         supplier.setState("Tamil Nadu");
         supplier.setStateCode("33");
+        supplier.setPincode("620018");
         supplier.setPhone("9443011122");
         supplier.setEmail("orders@trichyagromills.in");
         supplier.setAddress("Thillai Nagar Main Rd, Tiruchirappalli, Tamil Nadu");
+        supplier.setPaymentTerms("Net 15");
+        supplier.setSupplierCategory("RAW_MATERIAL");
         supplierRepository.save(supplier);
 
         // Customers
@@ -160,10 +164,17 @@ public class BenchmarkDataSeeder implements ApplicationRunner {
         c.setName(name);
         c.setCustomerType(type);
         c.setGstin(gstin);
+        c.setContactPerson(name + " Purchase Desk");
+        c.setBillingAddress(line1);
+        c.setShippingAddress(line1);
+        c.setCity(city);
         c.setState(state);
         c.setStateCode(stateCode);
+        c.setPincode(pincode);
+        c.setCountry("India");
         c.setPhone(phone);
         c.setEmail(email);
+        c.setPaymentTerms("Net 30");
         c.setCreditLimit(creditLimit);
         c.setAssignedSalesman(salesman);
         Customer saved = customerRepository.save(c);
