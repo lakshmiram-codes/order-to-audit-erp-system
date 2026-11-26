@@ -3,6 +3,7 @@ package com.factory.orderaudit.config;
 import com.factory.orderaudit.bom.BillOfMaterials;
 import com.factory.orderaudit.bom.BomItem;
 import com.factory.orderaudit.bom.BomRepository;
+import com.factory.orderaudit.bom.BomStatus;
 import com.factory.orderaudit.bom.PackagingRule;
 import com.factory.orderaudit.customer.Customer;
 import com.factory.orderaudit.customer.CustomerAddress;
@@ -136,15 +137,19 @@ public class BenchmarkDataSeeder implements ApplicationRunner {
 
         // BOM v1 for Murukku 200 g: 1 batch = 200 packets
         BillOfMaterials bom = new BillOfMaterials();
+        bom.setBomCode("BOM-MRK-200G");
         bom.setProduct(murukku);
+        bom.setPackSize(pack200);
         bom.setVersionNumber(1);
         bom.setBatchSize(BigDecimal.ONE);
         bom.setExpectedOutputQty(new BigDecimal("200.0000"));
         bom.setOutputUnitCode("packet");
         bom.setEffectiveDate(LocalDate.now().withDayOfMonth(1));
-        bom.setActive(true);
+        bom.applyStatus(BomStatus.ACTIVE);
+        bom.setDescription("Section 5 benchmark recipe: 1 batch = 200 packets");
         bom.setNotes("Section 5 benchmark recipe: 1 batch = 200 packets");
         bom.setCreatedBy(admin);
+        bom.setUpdatedBy(admin);
 
         addBomItem(bom, flour, new BigDecimal("40.0000"), "kg", PackagingRule.BOM_PROPORTIONAL);
         addBomItem(bom, oil, new BigDecimal("10.0000"), "litre", PackagingRule.BOM_PROPORTIONAL);
@@ -217,6 +222,7 @@ public class BenchmarkDataSeeder implements ApplicationRunner {
         bi.setInventoryItem(item);
         bi.setItemRole(item.getItemType());
         bi.setStandardQty(qty);
+        bi.setBaseQty(qty);
         bi.setUnitCode(unit);
         bi.setPackagingRule(rule);
         bom.getItems().add(bi);

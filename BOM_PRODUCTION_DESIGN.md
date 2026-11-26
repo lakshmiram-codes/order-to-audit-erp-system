@@ -1,22 +1,45 @@
 # BOM, Production & Variance Design
 
-**Core Source:** [BomService.java](backend/src/main/java/com/factory/orderaudit/bom/BomService.java), [UnitConversionService.java](backend/src/main/java/com/factory/orderaudit/product/UnitConversionService.java), [ProductionService.java](backend/src/main/java/com/factory/orderaudit/production/ProductionService.java), [CostingService.java](backend/src/main/java/com/factory/orderaudit/costing/CostingService.java)
+**Core Source:** [BomService.java](backend/src/main/java/com/factory/orderaudit/bom/BomService.java), [BomCalculationService.java](backend/src/main/java/com/factory/orderaudit/bom/BomCalculationService.java), [BomController.java](backend/src/main/java/com/factory/orderaudit/bom/BomController.java), [UnitConversionService.java](backend/src/main/java/com/factory/orderaudit/product/UnitConversionService.java), [ProductionService.java](backend/src/main/java/com/factory/orderaudit/production/ProductionService.java), [CostingService.java](backend/src/main/java/com/factory/orderaudit/costing/CostingService.java)
 
 ---
 
-## 1. Versioned Bill of Materials (BOM)
-Each finished `Product` can have multiple `BillOfMaterials` versions (`UNIQUE (product_id, version_number)`):
-- Header fields: `product_id`, `version_number`, `batch_size`, `expected_output_qty`, `output_unit_code`, `effective_date`, `active`.
-- Line items (`bom_items`): `inventory_item_id`, `item_role` (`RAW_MATERIAL` or `PACKAGING_MATERIAL`), `standard_qty`, `unit_code`, `packaging_rule` (`UNIT_PACK`, `OUTER_CARTON`, `BOM_PROPORTIONAL`).
-- **Reproducibility & Multi-Pack Sharing:** Creating a new BOM auto-increments `version_number` and optionally deactivates the previous active version (`deactivatePrevious = true`). Existing `ProductionRun` records hold a foreign key `bom_id` to the exact historical version executed and an optional `pack_size_id` (`product_pack_sizes`), scaling expected output by `basePackWeightGrams / targetPackWeightGrams` (e.g., 200 packets of `200 g` = 80 packets of `500 g` sharing the same base recipe) while posting finished output to that pack size's isolated `FINISHED_GOOD` inventory item.
+## 1. Versioned Bill of Materials (BOM) — Phase 6 Design
 
-### Unit Conversion Service (`UnitConversionService`)
+### 1.1 BOM Structure & Component Classification (`V1` + `V3` + `V8`)
+Each finished product (`product_type = FINISHED_GOOD`, optional `pack_size_id`) can maintain versioned Bills of Materials (`UNIQUE (bom_code, version_number)` and `UNIQUE (product_id, COALESCE(pack_size_id, 0), version_number)`):
+- **Header (`bill_of_materials`):** `bom_code`, `product_id`, optional `pack_size_id` (`product_pack_sizes`), `version_number`, `batch_size`, `expected_output_qty`, `output_unit_code`, `status` (`DRAFT`, `ACTIVE`, `INACTIVE`, `SUPERSEDED`), `effective_date`, `effective_until`, `active` (synchronized with `status == ACTIVE`), `description`, `notes`, `created_by`, `created_at`, `updated_by`, `updated_at`.
+- **Components (`bom_items`):** `inventory_item_id`, `item_role` (`RAW_MATERIAL` or `PACKAGING_MATERIAL`; `FINISHED_GOOD` / `WIP` disallowed as BOM inputs), `standard_qty`, `unit_code`, `base_qty` (normalized via `UnitConversionService`), `packaging_rule` (`UNIT_PACK`, `OUTER_CARTON`, `BOM_PROPORTIONAL`), `remarks`, `created_at`. Duplicate components within the same BOM version are rejected (`UNIQUE (bom_id, inventory_item_id)`).
+
+### 1.2 Version Management & Activation Rules (`BomService`)
+1. **Immutable Active Versions:** Once a BOM is `ACTIVE` (or `SUPERSEDED`/`INACTIVE`), its components cannot be edited directly (`PUT /api/boms/{id}` accepts `DRAFT` only).
+2. **Cloning to Draft (`POST /api/boms/{id}/create-version`):** Copies header metadata and all components into a new `DRAFT` version with incremented `version_number`, leaving historical versions completely intact.
+3. **Activation Validation & Concurrency Safety (`POST /api/boms/{id}/activate`):**
+   - Rejects incomplete BOMs (`0` components), inactive products, non-`FINISHED_GOOD` products, inactive pack sizes, or inactive components.
+   - Acquires a pessimistic row lock on `Product` (`ProductRepository.findWithLockById`) and enforces PostgreSQL partial unique index `uq_bom_single_active_per_product_pack` (`WHERE status = 'ACTIVE'`) so concurrent activation requests can never produce multiple active BOMs for the same `(product_id, pack_size_id)`.
+   - Automatically transitions any prior `ACTIVE` version for that `(product_id, pack_size_id)` to `SUPERSEDED`.
+4. **Comparison (`GET /api/boms/{fromId}/compare/{toId}`):** Computes side-by-side `ADDED`, `REMOVED`, `MODIFIED`, and `UNCHANGED` component differences across versions of the same product and pack size.
+5. **Audit Events (`AuditService`):** Emits `BOM_CREATED`, `BOM_DRAFT_UPDATED`, `BOM_VERSION_CREATED`, `BOM_ACTIVATED`, and `BOM_DEACTIVATED`.
+
+### 1.3 Read-Only BOM Scaling Calculator (`BomCalculationService`)
+- Formula (strict `BigDecimal` arithmetic, zero `double`/`float`):
+  $$\text{Required Qty} = \text{BOM Component Qty} \times \frac{\text{Requested Output}}{\text{BOM Expected Output}}$$
+- Endpoint (`POST /api/boms/{id}/calculate`, read-only transaction): returns scaled required quantities and converted `baseUnitCode` quantities (e.g., Murukku `200 g` benchmark BOM `200 packets` scaled to `400 packets` = `80 kg` Flour, `20 litre` Oil, `2.4 kg` Spice, `400 piece` Pouches, `20 piece` Cartons).
+- **Strict Isolation:** BOM operations and calculations are planning/specification operations only and never modify `stock_balances` or append `stock_ledger` entries.
+
+### 1.4 Unit Conversion Service (`UnitConversionService`)
 Units are defined in `units_of_measure` across three non-interchangeable categories:
 - `WEIGHT`: `kg` (`1000 g`), `g` (`1 g`)
 - `VOLUME`: `litre` (`1000 ml`), `ml` (`1 ml`)
-- `COUNT`: `piece` (`1 piece`), `packet` (`1 packet`), `carton` (`20 packets`, or product-specific `packets_per_carton`)
+- `COUNT`: `piece` (`1 piece`), `packet` (`1 packet`), `carton` (`product/pack-specific packets_per_carton`, defaulting only when explicit count metadata applies)
 
-`UnitConversionService.convert(...)` normalizes aliases (`l`/`ltr` → `litre`, `pcs` → `piece`, etc.) and throws `BusinessException` if categories or base units do not match (e.g., `kg` → `litre` is rejected).
+`UnitConversionService` normalizes aliases (`l`/`ltr` → `litre`, `pcs` → `piece`, etc.), validates units via `requireValidUnit(...)`, passes product/pack-specific `packetsPerCarton`, and throws `BusinessException` on cross-category conversions (e.g., `kg` → `litre` or `piece` → `packet`).
+
+### 1.5 BOM Role Permissions
+- **Read & Read-Only Calculator (`GET /api/boms/**`, `POST /api/boms/{id}/calculate`):** `ADMIN`, `PRODUCTION_SUPERVISOR`, `OWNER`, `ACCOUNTANT_AUDITOR` (`SALESMAN` denied with `403`).
+- **Create / Edit Draft / Create Version / Activate / Deactivate:** `ADMIN` and `PRODUCTION_SUPERVISOR` only (`OWNER`, `ACCOUNTANT_AUDITOR`, `SALESMAN` denied with `403`).
+
+*(Note: Phase 6 delivers BOM definition, versioning, comparison, and read-only requirement calculation only; Phase 7 production workflow enhancements remain separate.)*
 
 ---
 

@@ -197,17 +197,28 @@ Schema changes are managed strictly by **Flyway** (`spring.flyway.enabled=true`)
 - `backend/src/main/resources/db/migration/V1__init_schema.sql` — core ERP schema, foreign keys, constraints, indexes
 - `backend/src/main/resources/db/migration/V2__seed_reference_data.sql` — roles, initial reference records
 - `backend/src/main/resources/db/migration/V3__audit_corrections.sql` — `invoice_sequences` atomic FY numbering, ledger immutability trigger (`trg_stock_ledger_immutable`), and audit hardening
+- `backend/src/main/resources/db/migration/V4__security_audit_corrections.sql` — JWT token-version invalidation support
+- `backend/src/main/resources/db/migration/V5__user_account_lock_status.sql` — independent user `account_locked` status
+- `backend/src/main/resources/db/migration/V6__phase4_master_data.sql` — Phase 4 customer, supplier, product, pack-size, and pricing enhancements
+- `backend/src/main/resources/db/migration/V7__phase5_purchase_inventory.sql` — Phase 5 purchase invoice/receipt tracking, `base_quantity`, and audited adjustment `reason_code`
+- `backend/src/main/resources/db/migration/V8__phase6_bom_management.sql` — Phase 6 BOM codes, pack-size scoping, status lifecycle, `base_qty`, and single-active-version unique index
 
-Migrations execute automatically in version order (`V1 → V2 → V3`) whenever the backend starts against PostgreSQL. On a clean database with `dev` profile enabled, `UserSeeder` and `BenchmarkDataSeeder` execute after Flyway completes.
+Migrations execute automatically in version order (`V1 → V8`) whenever the backend starts against PostgreSQL. On a clean database with `dev` profile enabled, `UserSeeder` and `BenchmarkDataSeeder` execute after Flyway completes.
 
 ---
 
-## 11. API Documentation URL
+## 11. API Documentation & Phase 6 BOM Endpoints
 
 When the backend is running:
 
 - **Swagger UI:** `http://localhost:8080/swagger-ui.html`
 - **OpenAPI JSON Spec:** `http://localhost:8080/api-docs`
+
+Key Phase 6 BOM Management endpoints (`/api/boms`):
+- `GET /api/boms?productId=&status=&search=` — filterable BOM list (`ADMIN`, `PRODUCTION_SUPERVISOR`, `OWNER`, `ACCOUNTANT_AUDITOR`)
+- `GET /api/boms/{id}`, `GET /api/boms/product/{productId}`, `GET /api/boms/{id}/versions`, `GET /api/boms/{id}/compare/{otherId}`
+- `POST /api/boms/{id}/calculate` (or `GET /api/boms/{id}/calculate?requestedOutputQty=`) — read-only scaled material estimate
+- `POST /api/boms`, `PUT /api/boms/{id}` (drafts only), `POST /api/boms/{id}/create-version`, `POST /api/boms/{id}/activate`, `POST /api/boms/{id}/deactivate`, `PATCH /api/boms/{id}/active` (`ADMIN`, `PRODUCTION_SUPERVISOR`)
 
 ---
 
@@ -287,7 +298,9 @@ Tests include:
 - `AuthControllerIntegrationTest` — JWT login, invalid credentials, unauthenticated 401, RBAC 403 enforcement
 - `SalesmanAuthorizationIntegrationTest` — cross-salesman isolation on customer detail, pricing, order creation, invoices, and PDF downloads
 - `AccountingConcurrencyIntegrationTest` — concurrent payment allocation (`PESSIMISTIC_WRITE` lock) & concurrent atomic financial-year invoice numbering (`invoice_sequences`)
-- `InventoryCorrectnessIntegrationTest` — `oldValue - totalCost` weighted average precision, `kg/g` & `litre/ml` increase adjustments, reconciliation detection/correction, and DB-level `trg_stock_ledger_immutable` enforcement
+- `InventoryCorrectnessIntegrationTest` — `oldValue - totalCost` weighted average precision, adjustments, duplicate opening guard, reconciliation detection/correction, and DB-level `trg_stock_ledger_immutable` enforcement
+- `PurchaseAndInventoryIntegrationTest` — purchase lifecycle, unit conversion, reversal, concurrent double-receive/multi-PO protection, low-stock alerts, and Phase 5 RBAC
+- `BomManagementIntegrationTest` — benchmark Murukku 200g BOM, 400-packet read-only scaling (`80 kg`, `20 L`, `2.4 kg`, `400`, `20`), version cloning & comparison, concurrent activation locking, validations, audit events, and 5-role RBAC
 - `PackagingAndPackSizeIntegrationTest` — BOM-driven packaging consumption without hard-coded names and multi-pack-size (`500 g` vs `200 g`) isolated finished-goods stock sharing a base BOM
 - `UnitConversionServiceTest` & `JwtServiceProdValidationTest` — unit conversions, incompatible unit rejection, and `prod` JWT secret enforcement
 - `ConcurrencyAndIntegrityIntegrationTest` — multi-threaded concurrent dispatch protection using `PESSIMISTIC_WRITE` lock

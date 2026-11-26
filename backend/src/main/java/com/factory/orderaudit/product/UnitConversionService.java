@@ -61,6 +61,13 @@ public class UnitConversionService {
         return uA.getCategory().equals(uB.getCategory()) && uA.getBaseUnitCode().equals(uB.getBaseUnitCode());
     }
 
+    public String requireValidUnit(String code) {
+        String normalized = normalize(code);
+        unitRepository.findById(normalized)
+                .orElseThrow(() -> new BusinessException("Unknown unit code: " + code));
+        return normalized;
+    }
+
     private BigDecimal resolveFactor(UnitOfMeasure unit, Integer packetsPerCarton) {
         if ("carton".equals(unit.getCode()) && packetsPerCarton != null && packetsPerCarton > 0) {
             return BigDecimal.valueOf(packetsPerCarton);

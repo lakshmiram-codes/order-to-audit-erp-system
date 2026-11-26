@@ -228,6 +228,9 @@ export interface Purchase {
   items: PurchaseItem[];
 }
 
+export type BomStatus = 'DRAFT' | 'ACTIVE' | 'INACTIVE' | 'SUPERSEDED';
+export type PackagingRule = 'UNIT_PACK' | 'OUTER_CARTON' | 'BOM_PROPORTIONAL';
+
 export interface BomItem {
   id: number;
   inventoryItemId: number;
@@ -236,21 +239,95 @@ export interface BomItem {
   itemRole: InventoryItemType;
   standardQty: number;
   unitCode: string;
+  baseQty: number;
+  baseUnitCode: string;
+  packagingRule: PackagingRule;
+  remarks?: string;
+  createdAt?: string;
 }
 
 export interface Bom {
   id: number;
+  bomCode: string;
   productId: number;
   productName: string;
   productSku: string;
+  packSizeId?: number;
+  packLabel?: string;
   versionNumber: number;
   batchSize: number;
   expectedOutputQty: number;
   outputUnitCode: string;
+  status: BomStatus;
   effectiveDate: string;
+  effectiveUntil?: string;
   active: boolean;
+  description?: string;
   notes?: string;
+  createdByUsername?: string;
+  createdAt?: string;
+  updatedByUsername?: string;
+  updatedAt?: string;
   items: BomItem[];
+}
+
+export interface BomCalculationLine {
+  inventoryItemId: number;
+  itemCode: string;
+  itemName: string;
+  itemRole: InventoryItemType;
+  standardQtyPerBom: number;
+  scaledQty: number;
+  unitCode: string;
+  baseQtyPerBom: number;
+  scaledBaseQty: number;
+  baseUnitCode: string;
+  packagingRule: PackagingRule;
+  remarks?: string;
+}
+
+export interface BomCalculationResponse {
+  bomId: number;
+  bomCode: string;
+  versionNumber: number;
+  productId: number;
+  productName: string;
+  packSizeId?: number;
+  packLabel?: string;
+  bomExpectedOutputQty: number;
+  requestedOutputQty: number;
+  outputUnitCode: string;
+  scaleFactor: number;
+  readOnlyEstimate: boolean;
+  components: BomCalculationLine[];
+}
+
+export interface BomVersionComparisonItem {
+  inventoryItemId: number;
+  itemCode: string;
+  itemName: string;
+  itemRole: InventoryItemType;
+  changeType: 'ADDED' | 'REMOVED' | 'MODIFIED' | 'UNCHANGED';
+  fromQty?: number;
+  fromUnitCode?: string;
+  toQty?: number;
+  toUnitCode?: string;
+  qtyDiff: number;
+}
+
+export interface BomVersionComparison {
+  fromBomId: number;
+  fromVersion: number;
+  fromStatus: BomStatus;
+  toBomId: number;
+  toVersion: number;
+  toStatus: BomStatus;
+  bomCode: string;
+  productName: string;
+  packLabel?: string;
+  fromExpectedOutputQty: number;
+  toExpectedOutputQty: number;
+  diffs: BomVersionComparisonItem[];
 }
 
 export interface MaterialIssue {

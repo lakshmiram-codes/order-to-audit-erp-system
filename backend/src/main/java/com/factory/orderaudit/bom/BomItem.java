@@ -8,6 +8,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 import java.math.BigDecimal;
+import java.time.OffsetDateTime;
 
 @Entity
 @Table(name = "bom_items")
@@ -35,10 +36,19 @@ public class BomItem {
     @Column(name = "standard_qty", nullable = false, precision = 14, scale = 4)
     private BigDecimal standardQty;
 
+    @Column(name = "base_qty", nullable = false, precision = 14, scale = 4)
+    private BigDecimal baseQty;
+
     @Column(name = "unit_code", nullable = false, length = 20)
     private String unitCode;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "packaging_rule", nullable = false, length = 30)
     private PackagingRule packagingRule = PackagingRule.BOM_PROPORTIONAL;
+
+    @Column(length = 255)
+    private String remarks;
+
+    @Column(name = "created_at", nullable = false, updatable = false)
+    private OffsetDateTime createdAt = OffsetDateTime.now();
 }

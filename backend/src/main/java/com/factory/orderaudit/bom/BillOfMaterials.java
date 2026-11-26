@@ -1,6 +1,7 @@
 package com.factory.orderaudit.bom;
 
 import com.factory.orderaudit.product.Product;
+import com.factory.orderaudit.product.ProductPackSize;
 import com.factory.orderaudit.user.User;
 import jakarta.persistence.*;
 import lombok.Getter;
@@ -24,9 +25,16 @@ public class BillOfMaterials {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @Column(name = "bom_code", nullable = false, length = 60)
+    private String bomCode;
+
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "product_id", nullable = false)
     private Product product;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "pack_size_id")
+    private ProductPackSize packSize;
 
     @Column(name = "version_number", nullable = false)
     private int versionNumber;
@@ -40,11 +48,21 @@ public class BillOfMaterials {
     @Column(name = "output_unit_code", nullable = false, length = 20)
     private String outputUnitCode;
 
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 30)
+    private BomStatus status = BomStatus.DRAFT;
+
     @Column(name = "effective_date", nullable = false)
     private LocalDate effectiveDate;
 
+    @Column(name = "effective_until")
+    private LocalDate effectiveUntil;
+
     @Column(nullable = false)
-    private boolean active = true;
+    private boolean active = false;
+
+    @Column(length = 500)
+    private String description;
 
     @Column(length = 500)
     private String notes;
@@ -56,6 +74,18 @@ public class BillOfMaterials {
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt = OffsetDateTime.now();
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "updated_by")
+    private User updatedBy;
+
+    @Column(name = "updated_at", nullable = false)
+    private OffsetDateTime updatedAt = OffsetDateTime.now();
+
     @OneToMany(mappedBy = "bom", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<BomItem> items = new ArrayList<>();
+
+    public void applyStatus(BomStatus nextStatus) {
+        this.status = nextStatus;
+        this.active = (nextStatus == BomStatus.ACTIVE);
+    }
 }

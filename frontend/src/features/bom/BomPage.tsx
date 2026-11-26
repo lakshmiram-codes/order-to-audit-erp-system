@@ -1,46 +1,55 @@
-import React, { useEffect, useState } from 'react';
-import { Plus, Trash2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { CheckCircle2, CopyPlus, Edit3, Eye, Layers, Plus, PowerOff } from 'lucide-react';
 import { api, extractErrorMessage } from '../../api/client';
-import { ApiResponse, Bom, Product, StockSummary } from '../../types';
+import { ApiResponse, Bom, BomStatus, Product } from '../../types';
 import { useAuth } from '../../contexts/AuthContext';
-import { AlertBanner, formatQty, LoadingSpinner, StatusBadge } from '../../components/ui';
+import { AlertBanner, formatQty, KpiCard, LoadingSpinner } from '../../components/ui';
+
+function BomStatusPill({ status }: { status: BomStatus }) {
+  const styles: Record<BomStatus, string> = {
+    ACTIVE: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    DRAFT: 'bg-blue-50 text-blue-700 border-blue-200',
+    INACTIVE: 'bg-slate-100 text-slate-600 border-slate-200',
+    SUPERSEDED: 'bg-amber-50 text-amber-700 border-amber-200',
+  };
+  return (
+    <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border ${styles[status] || styles.INACTIVE}`}>
+      {status}
+    </span>
+  );
+}
 
 export default function BomPage() {
   const { hasRole } = useAuth();
-  const canEdit = hasRole('ADMIN', 'PRODUCTION_SUPERVISOR');
+  const canManage = hasRole('ADMIN', 'PRODUCTION_SUPERVISOR');
+  const navigate = useNavigate();
 
   const [boms, setBoms] = useState<Bom[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
-  const [materials, setMaterials] = useState<StockSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
-  const [showForm, setShowForm] = useState(false);
-  const [productId, setProductId] = useState<number>(0);
-  const [batchSize, setBatchSize] = useState('1');
-  const [expectedOutputQty, setExpectedOutputQty] = useState('200');
-  const [notes, setNotes] = useState('');
-  const [bomItems, setBomItems] = useState<{ inventoryItemId: number; standardQty: number; unitCode: string }[]>([]);
+  const [search, setSearch] = useState('');
+  const [productFilter, setProductFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
 
   const load = async () => {
     setLoading(true);
+    setError(null);
     try {
-      const [bomRes, prodRes, stockRes] = await Promise.all([
-        api.get<ApiResponse<Bom[]>>('/boms'),
+      const params: Record<string, string> = {};
+      if (productFilter) params.productId = productFilter;
+      if (statusFilter) params.status = statusFilter;
+      if (search.trim()) params.search = search.trim();
+
+      const [bomRes, prodRes] = await Promise.all([
+        api.get<ApiResponse<Bom[]>>('/boms', { params }),
         api.get<ApiResponse<Product[]>>('/products'),
-        api.get<ApiResponse<StockSummary[]>>('/inventory/summary'),
       ]);
       setBoms(bomRes.data.data);
-      setProducts(prodRes.data.data);
-      const rawPkg = stockRes.data.data.filter(
-        (s) => s.itemType === 'RAW_MATERIAL' || s.itemType === 'PACKAGING_MATERIAL'
-      );
-      setMaterials(rawPkg);
-      if (prodRes.data.data.length > 0 && productId === 0) setProductId(prodRes.data.data[0].id);
-      if (rawPkg.length > 0 && bomItems.length === 0) {
-        setBomItems([{ inventoryItemId: rawPkg[0].inventoryItemId, standardQty: 1, unitCode: rawPkg[0].unitCode }]);
-      }
+      setProducts(prodRes.data.data.filter((p) => p.productType === 'FINISHED_GOOD'));
     } catch (err) {
       setError(extractErrorMessage(err));
     } finally {
@@ -50,195 +59,237 @@ export default function BomPage() {
 
   useEffect(() => {
     load();
-  }, []);
+  }, [productFilter, statusFilter]);
 
-  const handleCreate = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleActivate = async (bomId: number) => {
     setError(null);
     setSuccess(null);
     try {
-      await api.post('/boms', {
-        productId,
-        batchSize: Number(batchSize),
-        expectedOutputQty: Number(expectedOutputQty),
-        deactivatePrevious: true,
-        notes,
-        items: bomItems.map((i) => ({
-          inventoryItemId: i.inventoryItemId,
-          standardQty: Number(i.standardQty),
-          unitCode: i.unitCode,
-        })),
-      });
-      setSuccess('New BOM version created.');
-      setShowForm(false);
+      const res = await api.post<ApiResponse<Bom>>(`/boms/${bomId}/activate`);
+      setSuccess(`Activated ${res.data.data.bomCode} v${res.data.data.versionNumber}.`);
       load();
     } catch (err) {
       setError(extractErrorMessage(err));
     }
   };
 
-  if (loading) return <LoadingSpinner />;
+  const handleDeactivate = async (bomId: number) => {
+    setError(null);
+    setSuccess(null);
+    try {
+      const res = await api.post<ApiResponse<Bom>>(`/boms/${bomId}/deactivate`);
+      setSuccess(`Deactivated ${res.data.data.bomCode} v${res.data.data.versionNumber}.`);
+      load();
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    }
+  };
+
+  const handleCreateVersion = async (bomId: number) => {
+    setError(null);
+    setSuccess(null);
+    try {
+      const res = await api.post<ApiResponse<Bom>>(`/boms/${bomId}/create-version`, {});
+      navigate(`/bom/${res.data.data.id}/edit`);
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    }
+  };
+
+  const activeCount = boms.filter((b) => b.status === 'ACTIVE').length;
+  const draftCount = boms.filter((b) => b.status === 'DRAFT').length;
+  const supersededCount = boms.filter((b) => b.status === 'SUPERSEDED').length;
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-slate-900">Bill of Materials (BOM)</h1>
-          <p className="text-sm text-slate-500">Versioned recipes linking finished products to raw materials and packaging</p>
+          <p className="text-sm text-slate-500">
+            Version-controlled production recipes, component specifications, and batch scaling calculator
+          </p>
         </div>
-        {canEdit && (
-          <button
-            onClick={() => setShowForm((s) => !s)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg"
+        {canManage ? (
+          <Link
+            to="/bom/new"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg shadow-sm"
           >
-            <Plus className="w-4 h-4" /> New BOM Version
-          </button>
+            <Plus className="w-4 h-4" /> Create BOM
+          </Link>
+        ) : (
+          <span className="px-3 py-1.5 rounded-lg bg-slate-100 text-slate-600 text-xs font-medium border border-slate-200">
+            Read-only access (ADMIN or PRODUCTION_SUPERVISOR required for BOM changes)
+          </span>
         )}
       </div>
 
       {error && <AlertBanner type="error" message={error} onDismiss={() => setError(null)} />}
       {success && <AlertBanner type="success" message={success} onDismiss={() => setSuccess(null)} />}
 
-      {showForm && (
-        <form onSubmit={handleCreate} className="bg-white rounded-lg border border-slate-200 p-5 shadow-sm space-y-4">
-          <div className="grid sm:grid-cols-4 gap-3">
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Finished Product</label>
-              <select
-                value={productId}
-                onChange={(e) => setProductId(Number(e.target.value))}
-                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
-              >
-                {products.map((p) => (
-                  <option key={p.id} value={p.id}>{p.name}</option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Batch Size</label>
-              <input type="number" step="0.01" value={batchSize} onChange={(e) => setBatchSize(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Expected Output (packets)</label>
-              <input type="number" step="1" value={expectedOutputQty} onChange={(e) => setExpectedOutputQty(e.target.value)} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Notes</label>
-              <input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Recipe notes" className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm" />
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <div className="flex justify-between items-center">
-              <span className="text-xs font-semibold uppercase text-slate-600">Recipe Ingredients &amp; Packaging</span>
-              <button
-                type="button"
-                onClick={() => {
-                  const first = materials[0];
-                  if (first) setBomItems([...bomItems, { inventoryItemId: first.inventoryItemId, standardQty: 1, unitCode: first.unitCode }]);
-                }}
-                className="text-xs font-semibold text-blue-600"
-              >
-                + Add Ingredient
-              </button>
-            </div>
-            {bomItems.map((bi, idx) => (
-              <div key={idx} className="grid grid-cols-12 gap-2 items-center">
-                <select
-                  value={bi.inventoryItemId}
-                  onChange={(e) => {
-                    const id = Number(e.target.value);
-                    const mat = materials.find((m) => m.inventoryItemId === id);
-                    const next = [...bomItems];
-                    next[idx].inventoryItemId = id;
-                    if (mat) next[idx].unitCode = mat.unitCode;
-                    setBomItems(next);
-                  }}
-                  className="col-span-6 px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
-                >
-                  {materials.map((m) => (
-                    <option key={m.inventoryItemId} value={m.inventoryItemId}>
-                      {m.name} ({m.itemType})
-                    </option>
-                  ))}
-                </select>
-                <input
-                  type="number"
-                  step="0.001"
-                  value={bi.standardQty}
-                  onChange={(e) => {
-                    const next = [...bomItems];
-                    next[idx].standardQty = Number(e.target.value);
-                    setBomItems(next);
-                  }}
-                  className="col-span-3 px-3 py-2 border border-slate-300 rounded-lg text-sm"
-                />
-                <input
-                  value={bi.unitCode}
-                  onChange={(e) => {
-                    const next = [...bomItems];
-                    next[idx].unitCode = e.target.value;
-                    setBomItems(next);
-                  }}
-                  className="col-span-2 px-3 py-2 border border-slate-300 rounded-lg text-sm"
-                />
-                <button
-                  type="button"
-                  onClick={() => setBomItems(bomItems.filter((_, i) => i !== idx))}
-                  className="col-span-1 text-rose-600 p-2"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
-              </div>
-            ))}
-          </div>
-
-          <button type="submit" className="px-4 py-2 bg-blue-600 text-white text-xs font-semibold rounded-lg">
-            Save BOM Version
-          </button>
-        </form>
-      )}
-
-      <div className="space-y-4">
-        {boms.map((bom) => (
-          <div key={bom.id} className="bg-white rounded-lg border border-slate-200 shadow-sm p-5 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5">
-                <span className="font-bold text-slate-900">{bom.productName}</span>
-                <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-mono text-xs">v{bom.versionNumber}</span>
-                <StatusBadge status={bom.active ? 'POSTED' : 'DRAFT'} />
-              </div>
-              <div className="text-xs text-slate-600">
-                Batch Size: <strong>{formatQty(bom.batchSize)}</strong> â†’ Expected Output: <strong>{formatQty(bom.expectedOutputQty)} {bom.outputUnitCode}</strong>
-              </div>
-            </div>
-            <div className="overflow-x-auto border border-slate-100 rounded-lg">
-              <table className="w-full text-xs text-left">
-                <thead className="bg-slate-50 text-slate-500 uppercase">
-                  <tr>
-                    <th className="px-3 py-2">Code</th>
-                    <th className="px-3 py-2">Ingredient / Packaging</th>
-                    <th className="px-3 py-2">Category</th>
-                    <th className="px-3 py-2 text-right">Standard Qty / Batch</th>
-                    <th className="px-3 py-2">Unit</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {bom.items.map((item) => (
-                    <tr key={item.id}>
-                      <td className="px-3 py-2 font-mono">{item.itemCode}</td>
-                      <td className="px-3 py-2 font-medium text-slate-900">{item.itemName}</td>
-                      <td className="px-3 py-2">{item.itemRole}</td>
-                      <td className="px-3 py-2 text-right font-semibold">{formatQty(item.standardQty)}</td>
-                      <td className="px-3 py-2">{item.unitCode}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        ))}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <KpiCard label="Listed BOM Versions" value={String(boms.length)} accent="slate" icon={<Layers className="w-4 h-4" />} />
+        <KpiCard label="Active Recipes" value={String(activeCount)} accent="emerald" />
+        <KpiCard label="Draft Versions" value={String(draftCount)} accent="blue" />
+        <KpiCard label="Superseded History" value={String(supersededCount)} accent="amber" />
       </div>
+
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          load();
+        }}
+        className="bg-white rounded-lg border border-slate-200 p-3 shadow-sm flex flex-wrap gap-2.5 items-center"
+      >
+        <input
+          type="text"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Search BOM code, product SKU/name, pack size..."
+          className="border border-slate-300 rounded-lg px-3 py-1.5 text-sm flex-1 min-w-[200px]"
+        />
+        <select
+          value={productFilter}
+          onChange={(e) => setProductFilter(e.target.value)}
+          className="border border-slate-300 rounded-lg px-3 py-1.5 text-sm bg-white"
+        >
+          <option value="">All Finished Products</option>
+          {products.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.sku} — {p.name}
+            </option>
+          ))}
+        </select>
+        <select
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value)}
+          className="border border-slate-300 rounded-lg px-3 py-1.5 text-sm bg-white"
+        >
+          <option value="">All Statuses</option>
+          <option value="ACTIVE">ACTIVE</option>
+          <option value="DRAFT">DRAFT</option>
+          <option value="INACTIVE">INACTIVE</option>
+          <option value="SUPERSEDED">SUPERSEDED</option>
+        </select>
+        <button type="submit" className="px-3.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-sm rounded-lg">
+          Search
+        </button>
+      </form>
+
+      {loading ? (
+        <LoadingSpinner label="Loading BOM versions..." />
+      ) : (
+        <div className="bg-white rounded-lg border border-slate-200 shadow-sm overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="bg-slate-50 text-xs uppercase text-slate-500">
+                <tr>
+                  <th className="px-4 py-2.5 text-left">BOM Code</th>
+                  <th className="px-3 py-2.5 text-left">Finished Product</th>
+                  <th className="px-3 py-2.5 text-left">Pack Size</th>
+                  <th className="px-3 py-2.5 text-center">Version</th>
+                  <th className="px-3 py-2.5 text-right">Expected Output</th>
+                  <th className="px-3 py-2.5 text-center">Components</th>
+                  <th className="px-3 py-2.5 text-center">Status</th>
+                  <th className="px-3 py-2.5 text-left">Effective</th>
+                  <th className="px-4 py-2.5 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {boms.length === 0 ? (
+                  <tr>
+                    <td colSpan={9} className="px-4 py-8 text-center text-slate-400">
+                      No Bills of Materials match the active filter.
+                    </td>
+                  </tr>
+                ) : (
+                  boms.map((bom) => (
+                    <tr key={bom.id} className="hover:bg-slate-50/70">
+                      <td className="px-4 py-2.5 font-mono text-xs font-semibold text-slate-900">
+                        <Link to={`/bom/${bom.id}`} className="text-blue-600 hover:underline">
+                          {bom.bomCode}
+                        </Link>
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <div className="font-medium text-slate-900">{bom.productName}</div>
+                        <div className="text-xs font-mono text-slate-500">{bom.productSku}</div>
+                      </td>
+                      <td className="px-3 py-2.5 text-xs text-slate-700">
+                        {bom.packLabel || <span className="text-slate-400">Shared</span>}
+                      </td>
+                      <td className="px-3 py-2.5 text-center">
+                        <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-mono text-xs">
+                          v{bom.versionNumber}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2.5 text-right font-semibold tabular-nums">
+                        {formatQty(bom.expectedOutputQty)} {bom.outputUnitCode}
+                      </td>
+                      <td className="px-3 py-2.5 text-center tabular-nums text-slate-700">
+                        {bom.items.length}
+                      </td>
+                      <td className="px-3 py-2.5 text-center">
+                        <BomStatusPill status={bom.status} />
+                      </td>
+                      <td className="px-3 py-2.5 text-xs text-slate-600">
+                        {bom.effectiveDate}
+                        {bom.effectiveUntil ? ` → ${bom.effectiveUntil}` : ''}
+                      </td>
+                      <td className="px-4 py-2.5 text-right space-x-2 whitespace-nowrap">
+                        <Link
+                          to={`/bom/${bom.id}`}
+                          className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:underline"
+                        >
+                          <Eye className="w-3.5 h-3.5" /> View
+                        </Link>
+                        {canManage && bom.status === 'DRAFT' && (
+                          <>
+                            <Link
+                              to={`/bom/${bom.id}/edit`}
+                              className="inline-flex items-center gap-1 text-xs font-medium text-slate-700 hover:underline"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" /> Edit
+                            </Link>
+                            <button
+                              onClick={() => handleActivate(bom.id)}
+                              className="inline-flex items-center gap-1 px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium rounded"
+                            >
+                              <CheckCircle2 className="w-3 h-3" /> Activate
+                            </button>
+                          </>
+                        )}
+                        {canManage && bom.status === 'ACTIVE' && (
+                          <>
+                            <button
+                              onClick={() => handleCreateVersion(bom.id)}
+                              className="inline-flex items-center gap-1 px-2 py-1 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-medium rounded"
+                            >
+                              <CopyPlus className="w-3 h-3" /> New Version
+                            </button>
+                            <button
+                              onClick={() => handleDeactivate(bom.id)}
+                              className="inline-flex items-center gap-1 px-2 py-1 bg-white border border-rose-300 hover:bg-rose-50 text-rose-700 text-xs font-medium rounded"
+                            >
+                              <PowerOff className="w-3 h-3" /> Deactivate
+                            </button>
+                          </>
+                        )}
+                        {canManage && bom.status === 'INACTIVE' && (
+                          <button
+                            onClick={() => handleActivate(bom.id)}
+                            className="inline-flex items-center gap-1 px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium rounded"
+                          >
+                            <CheckCircle2 className="w-3 h-3" /> Re-activate
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

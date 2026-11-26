@@ -25,8 +25,8 @@ Authorization is enforced in two layers:
 | **Create, Edit Draft, Receive, Cancel & Reverse Purchases** | ❌ | ✅ | ❌ | ❌ | ❌ |
 | **View Inventory Summary, Item Details, Alerts, Reconciliation & Stock Ledger** | ❌ | ✅ | ✅ (RO) | ✅ (RO) | ✅ (RO) |
 | **Create Inventory Items, Opening Stock, Adjustments & Reconcile Discrepancies** | ❌ | ✅ | ❌ | ❌ | ❌ |
-| **View BOM Versions (`/api/boms`)** | ❌ | ✅ | ✅ | ✅ (RO) | ✅ (RO) |
-| **Create / Activate / Deactivate BOM Versions** | ❌ | ✅ | ✅ | ❌ | ❌ |
+| **View BOM Versions, History, Comparison & Read-Only Scaling Calculator** | ❌ | ✅ | ✅ | ✅ (RO) | ✅ (RO) |
+| **Create / Edit Draft BOM, Create Version, Activate & Deactivate Versions** | ❌ | ✅ | ✅ | ❌ | ❌ |
 | **View Production Runs (`/api/production-runs`)** | ❌ | ✅ | ✅ | ✅ (RO) | ✅ (RO) |
 | **Create Run, Issue Materials, Post Output, Add Expenses** | ❌ | ✅ | ✅ | ❌ | ❌ |
 | **View Costing & Cost per Packet (`/api/costing`)** | ❌ | ✅ | ✅ | ✅ (RO) | ✅ (RO) |
@@ -63,8 +63,8 @@ Authorization is enforced in two layers:
 | `PurchaseController` | `POST /api/purchases`, `PUT /{id}`, `POST /{id}/receive`, `/{id}/cancel`, `/{id}/reverse` | `hasRole('ADMIN')` |
 | `InventoryController` | `GET /api/inventory/items/**`, `/summary`, `/alerts`, `/ledger`, `/reconciliation` | `hasAnyRole('ADMIN','PRODUCTION_SUPERVISOR','ACCOUNTANT_AUDITOR','OWNER')` |
 | `InventoryController` | `POST /api/inventory/items`, `/opening-stock`, `/adjustments`, `/reconcile/{itemId}` | `hasRole('ADMIN')` |
-| `BomController` | `GET /api/boms/**` | `hasAnyRole('ADMIN','PRODUCTION_SUPERVISOR','ACCOUNTANT_AUDITOR','OWNER')` |
-| `BomController` | `POST /api/boms`, `PATCH /api/boms/{id}/active` | `hasAnyRole('ADMIN','PRODUCTION_SUPERVISOR')` |
+| `BomController` | `GET /api/boms/**`, `POST /api/boms/{id}/calculate` (read-only) | `hasAnyRole('ADMIN','PRODUCTION_SUPERVISOR','ACCOUNTANT_AUDITOR','OWNER')` |
+| `BomController` | `POST /api/boms`, `PUT /{id}`, `POST /{id}/create-version`, `.../activate`, `.../deactivate`, `PATCH /{id}/active` | `hasAnyRole('ADMIN','PRODUCTION_SUPERVISOR')` |
 | `ProductionController` | `GET /api/production-runs/**` | `hasAnyRole('ADMIN','PRODUCTION_SUPERVISOR','ACCOUNTANT_AUDITOR','OWNER')` |
 | `ProductionController` | `POST /api/production-runs/**` | `hasAnyRole('ADMIN','PRODUCTION_SUPERVISOR')` |
 | `CostingController` | `GET /api/costing/**` | `hasAnyRole('ADMIN','PRODUCTION_SUPERVISOR','ACCOUNTANT_AUDITOR','OWNER')` |

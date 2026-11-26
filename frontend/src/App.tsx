@@ -14,6 +14,8 @@ import InventoryItemDetailsPage from './features/inventory/InventoryItemDetailsP
 import PurchasesPage from './features/purchases/PurchasesPage';
 import PurchaseDetailsPage from './features/purchases/PurchaseDetailsPage';
 import BomPage from './features/bom/BomPage';
+import BomFormPage from './features/bom/BomFormPage';
+import BomDetailsPage from './features/bom/BomDetailsPage';
 import ProductionRunsPage from './features/production/ProductionRunsPage';
 import CostingPage from './features/costing/CostingPage';
 import CustomersPage from './features/customers/CustomersPage';
@@ -112,6 +114,30 @@ export default function App() {
               element={
                 <ProtectedRoute allowedRoles={['ADMIN', 'PRODUCTION_SUPERVISOR', 'ACCOUNTANT_AUDITOR', 'OWNER']}>
                   <BomPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="bom/new"
+              element={
+                <ProtectedRoute allowedRoles={['ADMIN', 'PRODUCTION_SUPERVISOR']}>
+                  <BomFormPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="bom/:id/edit"
+              element={
+                <ProtectedRoute allowedRoles={['ADMIN', 'PRODUCTION_SUPERVISOR']}>
+                  <BomFormPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="bom/:id"
+              element={
+                <ProtectedRoute allowedRoles={['ADMIN', 'PRODUCTION_SUPERVISOR', 'ACCOUNTANT_AUDITOR', 'OWNER']}>
+                  <BomDetailsPage />
                 </ProtectedRoute>
               }
             />

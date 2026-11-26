@@ -1,6 +1,6 @@
 # Entity-Relationship Diagram & Schema Reference
 
-**Database Engine:** PostgreSQL 15+ (Flyway migrations [V1__init_schema.sql](backend/src/main/resources/db/migration/V1__init_schema.sql), [V2__seed_reference_data.sql](backend/src/main/resources/db/migration/V2__seed_reference_data.sql), and [V3__audit_corrections.sql](backend/src/main/resources/db/migration/V3__audit_corrections.sql))
+**Database Engine:** PostgreSQL 15+ (Flyway migrations [V1__init_schema.sql](backend/src/main/resources/db/migration/V1__init_schema.sql) through [V8__phase6_bom_management.sql](backend/src/main/resources/db/migration/V8__phase6_bom_management.sql))
 
 ---
 
@@ -92,8 +92,8 @@ erDiagram
 ### 2.4 BOM, Production & Costing
 | Table | JPA Entity | Primary Key | Foreign Keys | Unique & Integrity Constraints |
 | --- | --- | --- | --- | --- |
-| `bill_of_materials` | `BillOfMaterials` | `id BIGSERIAL` | `product_id → products(id)`, `output_unit_code → units_of_measure(code)`, `created_by → users(id)` | `UNIQUE (product_id, version_number)` |
-| `bom_items` | `BomItem` | `id BIGSERIAL` | `bom_id → bill_of_materials(id) ON DELETE CASCADE`, `inventory_item_id → inventory_items(id)`, `unit_code → units_of_measure(code)` | `UNIQUE (bom_id, inventory_item_id)`; `packaging_rule` (`UNIT_PACK`, `OUTER_CARTON`, `BOM_PROPORTIONAL`) |
+| `bill_of_materials` | `BillOfMaterials` | `id BIGSERIAL` | `product_id → products(id)`, `pack_size_id → product_pack_sizes(id)`, `output_unit_code → units_of_measure(code)`, `created_by/updated_by → users(id)` | `UNIQUE (bom_code, version_number)`, `uq_bom_product_pack_version`, partial unique `uq_bom_single_active_per_product_pack` (`WHERE status = 'ACTIVE'`); `status` (`DRAFT`, `ACTIVE`, `INACTIVE`, `SUPERSEDED`) |
+| `bom_items` | `BomItem` | `id BIGSERIAL` | `bom_id → bill_of_materials(id) ON DELETE CASCADE`, `inventory_item_id → inventory_items(id)`, `unit_code → units_of_measure(code)` | `UNIQUE (bom_id, inventory_item_id)`; `item_role` (`RAW_MATERIAL`/`PACKAGING_MATERIAL`), `base_qty`, `packaging_rule` (`UNIT_PACK`, `OUTER_CARTON`, `BOM_PROPORTIONAL`), `remarks`, `created_at` |
 | `production_runs` | `ProductionRun` | `id BIGSERIAL` | `product_id → products(id)`, `bom_id → bill_of_materials(id)`, `pack_size_id → product_pack_sizes(id)`, `supervisor_id → users(id)`, `posted_by → users(id)` | `UNIQUE (run_number)` |
 | `material_issues` | `MaterialIssue` | `id BIGSERIAL` | `production_run_id → production_runs(id) ON DELETE CASCADE`, `inventory_item_id → inventory_items(id)`, `unit_code → units_of_measure(code)` | `UNIQUE (production_run_id, inventory_item_id)` |
 | `production_outputs` | `ProductionOutput` | `id BIGSERIAL` | `production_run_id → production_runs(id) ON DELETE CASCADE`, `recorded_by → users(id)` | Separates `good_output_qty`, `damaged_output_qty`, `raw_wastage_qty`, `damaged_pouches_qty`, `cartons_used_qty` |
