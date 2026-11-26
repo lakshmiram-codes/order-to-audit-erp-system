@@ -4,12 +4,14 @@ server:
 spring:
   application:
     name: order-to-audit-system
+  config:
+    import: optional:file:.env[.properties],optional:file:../.env[.properties]
   profiles:
     default: dev
   datasource:
-    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/order_audit_db}
-    username: ${SPRING_DATASOURCE_USERNAME:order_audit_user}
-    password: ${SPRING_DATASOURCE_PASSWORD:order_audit_pass}
+    url: ${SPRING_DATASOURCE_URL:}
+    username: ${SPRING_DATASOURCE_USERNAME:}
+    password: ${SPRING_DATASOURCE_PASSWORD:}
     driver-class-name: org.postgresql.Driver
   jpa:
     hibernate:
