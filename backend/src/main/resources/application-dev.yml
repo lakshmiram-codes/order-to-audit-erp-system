@@ -1,0 +1,7 @@
+app:
+  jwt:
+    secret: ${JWT_SECRET:dev-only-change-in-production-order-audit-secret-key-2026-nit-trichy}
+  seed:
+    demo-users: ${APP_SEED_DEMO_USERS:true}
+    benchmark: ${APP_SEED_BENCHMARK:true}
+    demo-password: ${APP_DEMO_PASSWORD:Password@123}

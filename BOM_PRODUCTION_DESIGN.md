@@ -1,14 +1,14 @@
 # BOM, Production & Variance Design
 
-**Core Source:** [BomService.java](file:///c:/Users/Lenovo/Desktop/Projects/order-to-audit-system/backend/src/main/java/com/factory/orderaudit/bom/BomService.java), [UnitConversionService.java](file:///c:/Users/Lenovo/Desktop/Projects/order-to-audit-system/backend/src/main/java/com/factory/orderaudit/product/UnitConversionService.java), [ProductionService.java](file:///c:/Users/Lenovo/Desktop/Projects/order-to-audit-system/backend/src/main/java/com/factory/orderaudit/production/ProductionService.java), [CostingService.java](file:///c:/Users/Lenovo/Desktop/Projects/order-to-audit-system/backend/src/main/java/com/factory/orderaudit/costing/CostingService.java)
+**Core Source:** [BomService.java](backend/src/main/java/com/factory/orderaudit/bom/BomService.java), [UnitConversionService.java](backend/src/main/java/com/factory/orderaudit/product/UnitConversionService.java), [ProductionService.java](backend/src/main/java/com/factory/orderaudit/production/ProductionService.java), [CostingService.java](backend/src/main/java/com/factory/orderaudit/costing/CostingService.java)
 
 ---
 
 ## 1. Versioned Bill of Materials (BOM)
 Each finished `Product` can have multiple `BillOfMaterials` versions (`UNIQUE (product_id, version_number)`):
 - Header fields: `product_id`, `version_number`, `batch_size`, `expected_output_qty`, `output_unit_code`, `effective_date`, `active`.
-- Line items (`bom_items`): `inventory_item_id`, `item_role` (`RAW_MATERIAL` or `PACKAGING_MATERIAL`), `standard_qty`, `unit_code`.
-- **Reproducibility:** Creating a new BOM auto-increments `version_number` and optionally deactivates the previous active version (`deactivatePrevious = true`). Existing `ProductionRun` records hold a foreign key `bom_id` to the exact historical version executed.
+- Line items (`bom_items`): `inventory_item_id`, `item_role` (`RAW_MATERIAL` or `PACKAGING_MATERIAL`), `standard_qty`, `unit_code`, `packaging_rule` (`UNIT_PACK`, `OUTER_CARTON`, `BOM_PROPORTIONAL`).
+- **Reproducibility & Multi-Pack Sharing:** Creating a new BOM auto-increments `version_number` and optionally deactivates the previous active version (`deactivatePrevious = true`). Existing `ProductionRun` records hold a foreign key `bom_id` to the exact historical version executed and an optional `pack_size_id` (`product_pack_sizes`), scaling expected output by `basePackWeightGrams / targetPackWeightGrams` (e.g., 200 packets of `200 g` = 80 packets of `500 g` sharing the same base recipe) while posting finished output to that pack size's isolated `FINISHED_GOOD` inventory item.
 
 ### Unit Conversion Service (`UnitConversionService`)
 Units are defined in `units_of_measure` across three non-interchangeable categories:
@@ -35,10 +35,9 @@ stateDiagram-v2
 2. **Issue Raw Materials (`issueMaterials`):** Floor supervisor enters actual issued quantities. `ProductionService` converts units, deducts raw materials via `InventoryService.consumeStock` (`PRODUCTION_ISSUE`), captures `unit_cost` & `total_cost`, and prevents duplicate confirmation per line (`mi.isConfirmed()`).
 3. **Record Output & Post (`recordOutputAndPost`):**
    - Guards against unissued raw materials and duplicate posting (`status == POSTED`).
-   - Deducts packaging materials separately from finished-goods output:
-     - **Pouches:** Consumes `goodOutputQty` as `PACKAGING_CONSUMPTION` and `damagedPouchesQty` as `PACKAGING_WASTAGE` (`totalIssued = goodOutputQty + damagedPouchesQty`, `wastageQty = damagedPouchesQty`). Damaged pouches are **never** subtracted from `goodOutputQty` a second time.
-     - **Cartons:** Consumes `cartonsUsed` (`PACKAGING_CONSUMPTION`).
-   - Adds `actualGoodOutput` to the product's `FINISHED_GOOD` stock (`PRODUCTION_OUTPUT`), saves a `ProductionOutput` snapshot, triggers `CostingService.calculateOrUpdateForRun`, and logs `AuditService`.
+   - **BOM-Driven Packaging Consumption (zero hard-coded item names):** Evaluates each packaging item in `bom_items` via explicit `packagingUsages` overrides or `BomItem.packagingRule` (`UNIT_PACK`, `OUTER_CARTON`, `BOM_PROPORTIONAL`) and `standardQty / expectedOutputQty` ratios.
+   - Deducts consumed packaging (`PACKAGING_CONSUMPTION`) and damaged packaging (`PACKAGING_WASTAGE`) separately without double-deducting damaged packaging from `goodOutputQty`.
+   - Adds `actualGoodOutput` to the target pack size's `FINISHED_GOOD` stock (`PRODUCTION_OUTPUT`), saves a `ProductionOutput` snapshot, triggers `CostingService.calculateOrUpdateForRun`, and logs `AuditService`.
 4. **Add Expenses (`addExpense`):** Records `LABOUR`, `GAS_POWER`, and `OTHER` expenses and recalculates `CostingRecord` immediately if the run is already `POSTED`.
 
 ---

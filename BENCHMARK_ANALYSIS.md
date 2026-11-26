@@ -1,6 +1,6 @@
 # Mandatory Benchmark Analysis (Section 5 Verification)
 
-**Automated Verification Test:** [BenchmarkScenarioIntegrationTest.java](file:///c:/Users/Lenovo/Desktop/Projects/order-to-audit-system/backend/src/test/java/com/factory/orderaudit/BenchmarkScenarioIntegrationTest.java)  
+**Automated Verification Test:** [BenchmarkScenarioIntegrationTest.java](backend/src/test/java/com/factory/orderaudit/BenchmarkScenarioIntegrationTest.java)  
 **Test Execution Status:** Verified end-to-end against PostgreSQL + Flyway (`mvn -B test`: 8/8 tests passing, 0 failures).
 
 ---

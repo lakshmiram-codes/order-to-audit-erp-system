@@ -1,6 +1,6 @@
 # Inventory & Stock Ledger Design
 
-**Core Source:** [InventoryService.java](file:///c:/Users/Lenovo/Desktop/Projects/order-to-audit-system/backend/src/main/java/com/factory/orderaudit/inventory/InventoryService.java), [StockBalanceRepository.java](file:///c:/Users/Lenovo/Desktop/Projects/order-to-audit-system/backend/src/main/java/com/factory/orderaudit/inventory/StockBalanceRepository.java), [StockLedger.java](file:///c:/Users/Lenovo/Desktop/Projects/order-to-audit-system/backend/src/main/java/com/factory/orderaudit/inventory/StockLedger.java)
+**Core Source:** [InventoryService.java](backend/src/main/java/com/factory/orderaudit/inventory/InventoryService.java), [StockBalanceRepository.java](backend/src/main/java/com/factory/orderaudit/inventory/StockBalanceRepository.java), [StockLedger.java](backend/src/main/java/com/factory/orderaudit/inventory/StockLedger.java)
 
 ---
 
@@ -9,7 +9,7 @@ The system maintains strictly separated inventory categories via `InventoryItem.
 1. **`RAW_MATERIAL`** — e.g., Flour (`RM-FLOUR`, `kg`), Cooking oil (`RM-OIL`, `litre`), Salt and spice mix (`RM-SPICE`, `kg`).
 2. **`PACKAGING_MATERIAL`** — e.g., 200 g pouch (`PKG-POUCH-200G`, `piece`), Carton (`PKG-CARTON`, `piece`).
 3. **`WIP`** — supported in schema enum for optional intermediate tracking.
-4. **`FINISHED_GOOD`** — 1-to-1 linked via `inventory_items.product_id` (`UNIQUE`), e.g., Murukku 200 g (`FG-MRK-200G`, `packet`). Creating a product in `ProductService` automatically provisions its `FINISHED_GOOD` inventory item and zeroed `StockBalance`.
+4. **`FINISHED_GOOD`** — linked per product pack size via `inventory_items.pack_size_id` (`UNIQUE`), e.g., Murukku 200 g (`FG-MRK-200G`, `packet`). Creating a product or adding a pack size via `ProductService` automatically provisions an isolated `FINISHED_GOOD` inventory item and zeroed `StockBalance`.
 
 ---
 
@@ -59,12 +59,16 @@ flowchart LR
   5. `newAvgCost = newValue / newQty` (scale 4, `HALF_UP`)
 - **On Consumption (`consumeStock`):**
   1. Consumes at current `avgUnitCost` (`totalCost = qtyInBase × avgUnitCost`, scale 2 `HALF_UP`).
-  2. `newQty = oldQty - qtyInBase`; `newValue = (newQty == 0) ? 0.00 : newQty × avgUnitCost` (scale 2 `HALF_UP`).
+  2. `newQty = oldQty - qtyInBase`; `newValue = (newQty == 0) ? 0.00 : oldValue - totalCost` (preventing rounding drift against ledger sums), and `newAvgCost = newValue / newQty` (scale 4 `HALF_UP`).
   3. Returns `StockConsumptionResult(qtyInBase, unitCost, totalCost)` so `ProductionService` and `CostingService` record exact weighted average material costs.
+
+- **On Adjustment (`recordAdjustment`):**
+  - `INCREASE` adjustments convert `request.quantity()` from `request.unitCode()` to the item's base unit (`kg`/`litre`) before applying `avgUnitCost`, ensuring `g`/`ml` adjustments value accurately.
 
 ---
 
-## 4. Concurrency Control & Negative Stock Prevention
+## 4. Concurrency, Immutability & Reconciliation
 - **Database Row Locking:** `StockBalanceRepository.findWithLockByInventoryItemId` uses `@Lock(LockModeType.PESSIMISTIC_WRITE)`, emitting PostgreSQL `SELECT ... FOR UPDATE`.
-- **Verification:** `ConcurrencyAndIntegrityIntegrationTest` spawns two concurrent threads competing to consume 35 packets each from a 50-packet balance; the row lock guarantees exactly 1 succeeds (leaving 15 packets) and the second throws `InsufficientStockException` (HTTP `409 Conflict` with `{itemName, available, requested, shortage}`), preventing negative balances and lost updates.
-- **Audited Adjustments & Low-Stock Alerts:** Manual stock corrections require creating a `StockAdjustment` document with a mandatory reason, logged to `audit_logs`. `StockBalanceRepository.findLowStockItems()` flags any active item where `quantityOnHand <= reorderLevel`.
+- **Database-Level Immutability:** `StockLedger` is annotated `@Immutable` and guarded by PostgreSQL trigger `trg_stock_ledger_immutable` (`BEFORE UPDATE OR DELETE`), rejecting any mutation or deletion of posted ledger rows.
+- **Reconciliation (`GET /api/inventory/reconciliation`, `POST /api/inventory/reconcile/{itemId}`):** Compares `stock_balances` (`quantity_on_hand`, `total_value`) against `SUM(stock_ledger)` without silently overwriting balances; discrepancies are resolved only through explicit audited adjustment/reconciliation records.
+- **Verification:** `ConcurrencyAndIntegrityIntegrationTest` and `InventoryCorrectnessIntegrationTest` verify row locking, `oldValue - totalCost` consistency, `kg/g` and `litre/ml` adjustments, DB-level ledger immutability, and reconciliation.

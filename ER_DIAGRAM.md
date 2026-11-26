@@ -1,10 +1,10 @@
 # Entity-Relationship Diagram & Schema Reference
 
-**Database Engine:** PostgreSQL 15+ (Flyway migration [V1__init_schema.sql](file:///c:/Users/Lenovo/Desktop/Projects/order-to-audit-system/backend/src/main/resources/db/migration/V1__init_schema.sql) and [V2__seed_reference_data.sql](file:///c:/Users/Lenovo/Desktop/Projects/order-to-audit-system/backend/src/main/resources/db/migration/V2__seed_reference_data.sql))
+**Database Engine:** PostgreSQL 15+ (Flyway migrations [V1__init_schema.sql](backend/src/main/resources/db/migration/V1__init_schema.sql), [V2__seed_reference_data.sql](backend/src/main/resources/db/migration/V2__seed_reference_data.sql), and [V3__audit_corrections.sql](backend/src/main/resources/db/migration/V3__audit_corrections.sql))
 
 ---
 
-## 1. Visual ER Diagram (All 29 Tables)
+## 1. Visual ER Diagram (34 Core Tables from V1 + `invoice_sequences` in V3 = 35 Tables)
 
 ```mermaid
 erDiagram
@@ -82,9 +82,9 @@ erDiagram
 ### 2.3 Inventory & Purchases
 | Table | JPA Entity | Primary Key | Foreign Keys | Unique, Indexes & Concurrency Constraints |
 | --- | --- | --- | --- | --- |
-| `inventory_items` | `InventoryItem` | `id BIGSERIAL` | `unit_code → units_of_measure(code)`, `product_id → products(id)` | `UNIQUE (code)`, `UNIQUE (product_id)` (1-to-1 finished good mapping) |
+| `inventory_items` | `InventoryItem` | `id BIGSERIAL` | `unit_code → units_of_measure(code)`, `product_id → products(id)`, `pack_size_id → product_pack_sizes(id)` | `UNIQUE (code)`, `UNIQUE (pack_size_id)` (per-pack-size finished goods isolation) |
 | `stock_balances` | `StockBalance` | `inventory_item_id BIGINT` (`@MapsId`) | `inventory_item_id → inventory_items(id) ON DELETE CASCADE` | Optimistic `@Version BIGINT` + Pessimistic `SELECT ... FOR UPDATE` (`PESSIMISTIC_WRITE`) |
-| `stock_ledger` | `StockLedger` | `id BIGSERIAL` | `inventory_item_id → inventory_items(id)`, `unit_code → units_of_measure(code)`, `created_by → users(id)` | Append-only; `idx_stock_ledger_item_date (inventory_item_id, transaction_date, id)`, `idx_stock_ledger_source (source_doc_type, source_doc_id)` |
+| `stock_ledger` | `StockLedger` | `id BIGSERIAL` | `inventory_item_id → inventory_items(id)`, `unit_code → units_of_measure(code)`, `created_by → users(id)` | Append-only (`@Immutable` + DB trigger `trg_stock_ledger_immutable`); `idx_stock_ledger_item_date`, `idx_stock_ledger_source` |
 | `stock_adjustments` | `StockAdjustment` | `id BIGSERIAL` | `inventory_item_id → inventory_items(id)`, `unit_code → units_of_measure(code)`, `created_by → users(id)` | `UNIQUE (adjustment_number)` |
 | `purchases` | `Purchase` | `id BIGSERIAL` | `supplier_id → suppliers(id)`, `received_by → users(id)`, `created_by → users(id)` | `UNIQUE (purchase_number)` |
 | `purchase_items` | `PurchaseItem` | `id BIGSERIAL` | `purchase_id → purchases(id) ON DELETE CASCADE`, `inventory_item_id → inventory_items(id)`, `unit_code → units_of_measure(code)` | Optional `batch_number`, `expiry_date` |
@@ -93,8 +93,8 @@ erDiagram
 | Table | JPA Entity | Primary Key | Foreign Keys | Unique & Integrity Constraints |
 | --- | --- | --- | --- | --- |
 | `bill_of_materials` | `BillOfMaterials` | `id BIGSERIAL` | `product_id → products(id)`, `output_unit_code → units_of_measure(code)`, `created_by → users(id)` | `UNIQUE (product_id, version_number)` |
-| `bom_items` | `BomItem` | `id BIGSERIAL` | `bom_id → bill_of_materials(id) ON DELETE CASCADE`, `inventory_item_id → inventory_items(id)`, `unit_code → units_of_measure(code)` | `UNIQUE (bom_id, inventory_item_id)` |
-| `production_runs` | `ProductionRun` | `id BIGSERIAL` | `product_id → products(id)`, `bom_id → bill_of_materials(id)`, `supervisor_id → users(id)`, `posted_by → users(id)` | `UNIQUE (run_number)` |
+| `bom_items` | `BomItem` | `id BIGSERIAL` | `bom_id → bill_of_materials(id) ON DELETE CASCADE`, `inventory_item_id → inventory_items(id)`, `unit_code → units_of_measure(code)` | `UNIQUE (bom_id, inventory_item_id)`; `packaging_rule` (`UNIT_PACK`, `OUTER_CARTON`, `BOM_PROPORTIONAL`) |
+| `production_runs` | `ProductionRun` | `id BIGSERIAL` | `product_id → products(id)`, `bom_id → bill_of_materials(id)`, `pack_size_id → product_pack_sizes(id)`, `supervisor_id → users(id)`, `posted_by → users(id)` | `UNIQUE (run_number)` |
 | `material_issues` | `MaterialIssue` | `id BIGSERIAL` | `production_run_id → production_runs(id) ON DELETE CASCADE`, `inventory_item_id → inventory_items(id)`, `unit_code → units_of_measure(code)` | `UNIQUE (production_run_id, inventory_item_id)` |
 | `production_outputs` | `ProductionOutput` | `id BIGSERIAL` | `production_run_id → production_runs(id) ON DELETE CASCADE`, `recorded_by → users(id)` | Separates `good_output_qty`, `damaged_output_qty`, `raw_wastage_qty`, `damaged_pouches_qty`, `cartons_used_qty` |
 | `production_expenses` | `ProductionExpense` | `id BIGSERIAL` | `production_run_id → production_runs(id) ON DELETE CASCADE`, `recorded_by → users(id)` | `expense_type` (`LABOUR`, `GAS_POWER`, `OTHER`) |
@@ -105,9 +105,10 @@ erDiagram
 | Table | JPA Entity | Primary Key | Foreign Keys | Unique, Indexes & Integrity Constraints |
 | --- | --- | --- | --- | --- |
 | `sales_orders` | `SalesOrder` | `id BIGSERIAL` | `customer_id → customers(id)`, `salesman_id → users(id)`, `approved_by → users(id)` | `UNIQUE (order_number)`, `UNIQUE (idempotency_key)`; `idx_sales_orders_salesman`, `idx_sales_orders_customer` |
-| `sales_order_items` | `SalesOrderItem` | `id BIGSERIAL` | `sales_order_id → sales_orders(id) ON DELETE CASCADE`, `product_id → products(id)`, `unit_code → units_of_measure(code)` | Stores `unit_price NUMERIC(14,2)` and `line_subtotal NUMERIC(14,2)` |
+| `sales_order_items` | `SalesOrderItem` | `id BIGSERIAL` | `sales_order_id → sales_orders(id) ON DELETE CASCADE`, `product_id → products(id)`, `pack_size_id → product_pack_sizes(id)`, `unit_code → units_of_measure(code)` | Stores `pack_label`, `unit_price NUMERIC(14,2)`, `line_subtotal NUMERIC(14,2)` |
 | `invoices` | `Invoice` | `id BIGSERIAL` | `sales_order_id → sales_orders(id)`, `customer_id → customers(id)`, `created_by → users(id)` | `UNIQUE (invoice_number)`, `UNIQUE (sales_order_id)`; `idx_invoices_customer_date` |
-| `invoice_items` | `InvoiceItem` | `id BIGSERIAL` | `invoice_id → invoices(id) ON DELETE CASCADE`, `product_id → products(id)`, `unit_code → units_of_measure(code)` | Line-level `cgst_amount`, `sgst_amount`, `igst_amount`, `line_total` |
+| `invoice_sequences` | Native SQL UPSERT (`InvoiceSequenceService`) | `financial_year VARCHAR(15)` | — | Atomic FY invoice sequence counter (`ON CONFLICT DO UPDATE ... RETURNING`) |
+| `invoice_items` | `InvoiceItem` | `id BIGSERIAL` | `invoice_id → invoices(id) ON DELETE CASCADE`, `product_id → products(id)`, `pack_size_id → product_pack_sizes(id)`, `unit_code → units_of_measure(code)` | Line-level `cgst_amount`, `sgst_amount`, `igst_amount`, `line_total` |
 | `credit_notes` | `CreditNote` | `id BIGSERIAL` | `invoice_id → invoices(id)`, `created_by → users(id)` | `UNIQUE (credit_note_number)`; posted invoices reversed only via credit notes |
 | `dispatches` | `Dispatch` | `id BIGSERIAL` | `sales_order_id → sales_orders(id)`, `invoice_id → invoices(id)`, `dispatched_by → users(id)` | `UNIQUE (dispatch_number)`, `UNIQUE (sales_order_id)`, `UNIQUE (invoice_id)` (idempotent dispatch) |
 | `payments` | `Payment` | `id BIGSERIAL` | `customer_id → customers(id)`, `recorded_by → users(id)` | `UNIQUE (payment_number)` |

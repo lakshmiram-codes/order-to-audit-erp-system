@@ -4,6 +4,8 @@ server:
 spring:
   application:
     name: order-to-audit-system
+  profiles:
+    default: dev
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/order_audit_db}
     username: ${SPRING_DATASOURCE_USERNAME:order_audit_user}
@@ -25,7 +27,7 @@ spring:
 
 app:
   jwt:
-    secret: ${JWT_SECRET:dev-only-change-in-production-order-audit-secret-key-2026-nit-trichy}
+    secret: ${JWT_SECRET:}
     expiration-ms: ${JWT_EXPIRATION_MS:86400000}
   factory:
     name: ${APP_FACTORY_NAME:Cauvery Traditional Snacks Pvt. Ltd.}
@@ -35,7 +37,8 @@ app:
     address: ${APP_FACTORY_ADDRESS:Plot 14, SIDCO Industrial Estate, Tiruchirappalli, Tamil Nadu - 620015}
     variance-tolerance-pct: ${APP_VARIANCE_TOLERANCE_PCT:3.00}
   seed:
-    benchmark: ${APP_SEED_BENCHMARK:true}
+    demo-users: false
+    benchmark: false
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:3000}
 

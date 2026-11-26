@@ -6,5 +6,9 @@ spring:
       ddl-auto: validate
 
 app:
+  jwt:
+    secret: test-only-order-audit-jwt-secret-key-2026-nit-trichy
   seed:
+    demo-users: true
     benchmark: true
+    demo-password: Password@123

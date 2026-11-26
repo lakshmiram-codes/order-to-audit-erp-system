@@ -26,13 +26,16 @@ services:
         condition: service_healthy
     environment:
       SERVER_PORT: 8080
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-order_audit_db}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-order_audit_user}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-order_audit_pass}
-      JWT_SECRET: ${JWT_SECRET:-docker-order-audit-secret-key-2026-nit-trichy-minimum-32-chars}
+      JWT_SECRET: ${JWT_SECRET:-dev-only-docker-order-audit-secret-key-2026-nit-trichy-min-32}
       JWT_EXPIRATION_MS: ${JWT_EXPIRATION_MS:-86400000}
       CORS_ALLOWED_ORIGINS: http://localhost:5173,http://localhost:3000,http://localhost
+      APP_SEED_DEMO_USERS: ${APP_SEED_DEMO_USERS:-true}
       APP_SEED_BENCHMARK: ${APP_SEED_BENCHMARK:-true}
+      APP_DEMO_PASSWORD: ${APP_DEMO_PASSWORD:-Password@123}
     ports:
       - "8080:8080"
 

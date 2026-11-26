@@ -4,6 +4,8 @@ import com.factory.orderaudit.config.AppProperties;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Service;
 
@@ -18,10 +20,14 @@ public class JwtService {
     private final SecretKey secretKey;
     private final long expirationMs;
 
-    public JwtService(AppProperties appProperties) {
+    public JwtService(AppProperties appProperties, Environment environment) {
         String secret = appProperties.getJwt().getSecret();
-        if (secret == null || secret.length() < 32) {
-            throw new IllegalStateException("JWT secret must be at least 32 characters long");
+        if (secret == null || secret.isBlank() || secret.length() < 32) {
+            throw new IllegalStateException("JWT secret (JWT_SECRET) must be configured and at least 32 characters long");
+        }
+        if (environment.acceptsProfiles(Profiles.of("prod"))
+                && (secret.contains("dev-only") || secret.contains("change-in-production") || secret.contains("test-only"))) {
+            throw new IllegalStateException("Production profile requires a secure external JWT_SECRET (dev/test placeholder rejected)");
         }
         this.secretKey = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
         this.expirationMs = appProperties.getJwt().getExpirationMs();
@@ -33,7 +39,7 @@ public class JwtService {
         return Jwts.builder()
                 .subject(userDetails.getUsername())
                 .claim("userId", userDetails.getId())
-                .claim("roles", List.copyOf(userDetails.getRoleNames()))
+                .claim("roles", List.of(userDetails.getRoleNames().toArray(String[]::new)))
                 .issuedAt(now)
                 .expiration(expiry)
                 .signWith(secretKey)

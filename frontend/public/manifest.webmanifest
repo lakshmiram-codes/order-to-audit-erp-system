@@ -1,0 +1,10 @@
+{
+  "name": "Cauvery Snacks ERP",
+  "short_name": "Cauvery ERP",
+  "description": "Order-to-Audit Manufacturing ERP for packaged South Indian snacks",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#0f172a",
+  "icons": []
+}

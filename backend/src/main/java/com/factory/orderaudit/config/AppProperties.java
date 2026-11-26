@@ -38,7 +38,9 @@ public class AppProperties {
     @Getter
     @Setter
     public static class Seed {
-        private boolean benchmark = true;
+        private boolean demoUsers = false;
+        private boolean benchmark = false;
+        private String demoPassword;
     }
 
     @Getter

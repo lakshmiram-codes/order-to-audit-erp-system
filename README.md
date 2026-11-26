@@ -37,15 +37,18 @@ An integrated, modular-monolithic manufacturing ERP built for a small-scale Sout
 - [x] Credit Note cancellation workflow preserving posted invoice history and audit trail
 
 ### Stretch Goals Implemented
-- [x] **Offline order capture with sync:** IndexedDB queue (`src/utils/offlineQueue.ts`) with UUID `idempotencyKey` preventing duplicate orders on automatic or manual reconnect sync
-- [x] **Reorder levels & low-stock alerts:** Tracked per item on `/api/inventory/alerts` and Inventory UI
+- [x] **Offline order capture with PWA & sync:** Web App Manifest (`frontend/public/manifest.webmanifest`), static shell Service Worker (`frontend/public/sw.js`), and IndexedDB queue (`frontend/src/utils/offlineQueue.ts`) with UUID `idempotencyKey` preventing duplicate orders on automatic or manual reconnect sync
+- [x] **Multi-pack-size production & sales:** Dedicated finished-goods stock per `ProductPackSize` (e.g., `200 g` and `500 g` sharing the same base snack BOM)
+- [x] **Reorder levels & low-stock alerts:** Tracked per item on `/api/inventory/alerts` and Inventory Reconciliation UI (`/api/inventory/reconciliation`)
 - [x] **Batch number & expiry date fields:** Supported on purchase receipt items
 
 ---
 
-## 3. Role Credentials (Seed Accounts)
+## 3. Role Credentials & Production Security (`dev` vs `prod` Profiles)
 
-All demo accounts use password: **`Password@123`** (hashed with BCrypt in `UserSeeder.java`).
+Demo accounts and Section 5 benchmark master data are **restricted to `dev` / `demo` / `test` Spring profiles** (`@Profile({"dev", "demo", "test"})` in `UserSeeder` and `BenchmarkDataSeeder`).
+- **Production (`SPRING_PROFILES_ACTIVE=prod`):** Demo seeding is disabled (`app.seed.demo-users=false`, `app.seed.benchmark=false`), and `JWT_SECRET` must be supplied as a strong external secret (`>= 32` characters; placeholder secrets are rejected at startup by `JwtService`).
+- **Development / Demo (`SPRING_PROFILES_ACTIVE=dev`):** Seeds the accounts below using `APP_DEMO_PASSWORD` (default in `.env.example`: `Password@123`):
 
 | Role | Username | Purpose |
 | --- | --- | --- |
@@ -99,7 +102,11 @@ mvn test
 ```
 Tests include:
 - `AuthControllerIntegrationTest` — JWT login, invalid credentials, unauthenticated 401, RBAC 403 enforcement
-- `UnitConversionServiceTest` — `kg <-> g`, `carton <-> packet`, incompatible unit rejection
+- `SalesmanAuthorizationIntegrationTest` — cross-salesman isolation on customer detail, pricing, order creation, invoices, and PDF downloads
+- `AccountingConcurrencyIntegrationTest` — concurrent payment allocation (`PESSIMISTIC_WRITE` lock) & concurrent atomic financial-year invoice numbering (`invoice_sequences`)
+- `InventoryCorrectnessIntegrationTest` — `oldValue - totalCost` weighted average precision, `kg/g` & `litre/ml` increase adjustments, reconciliation detection/correction, and DB-level `trg_stock_ledger_immutable` enforcement
+- `PackagingAndPackSizeIntegrationTest` — BOM-driven packaging consumption without hard-coded names and multi-pack-size (`500 g` vs `200 g`) isolated finished-goods stock sharing a base BOM
+- `UnitConversionServiceTest` & `JwtServiceProdValidationTest` — unit conversions, incompatible unit rejection, and `prod` JWT secret enforcement
 - `ConcurrencyAndIntegrityIntegrationTest` — multi-threaded concurrent dispatch protection using `PESSIMISTIC_WRITE` lock
 - `BenchmarkScenarioIntegrationTest` — end-to-end automated execution of all 9 steps of Section 5
 
