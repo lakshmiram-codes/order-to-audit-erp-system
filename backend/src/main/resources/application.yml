@@ -1,0 +1,46 @@
+server:
+  port: ${SERVER_PORT:8080}
+
+spring:
+  application:
+    name: order-to-audit-system
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/order_audit_db}
+    username: ${SPRING_DATASOURCE_USERNAME:order_audit_user}
+    password: ${SPRING_DATASOURCE_PASSWORD:order_audit_pass}
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+    properties:
+      hibernate:
+        format_sql: false
+        jdbc:
+          time_zone: Asia/Kolkata
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: true
+
+app:
+  jwt:
+    secret: ${JWT_SECRET:dev-only-change-in-production-order-audit-secret-key-2026-nit-trichy}
+    expiration-ms: ${JWT_EXPIRATION_MS:86400000}
+  factory:
+    name: ${APP_FACTORY_NAME:Cauvery Traditional Snacks Pvt. Ltd.}
+    gstin: ${APP_FACTORY_GSTIN:33AABCC1234F1Z5}
+    state: ${APP_FACTORY_STATE:Tamil Nadu}
+    state-code: ${APP_FACTORY_STATE_CODE:33}
+    address: ${APP_FACTORY_ADDRESS:Plot 14, SIDCO Industrial Estate, Tiruchirappalli, Tamil Nadu - 620015}
+    variance-tolerance-pct: ${APP_VARIANCE_TOLERANCE_PCT:3.00}
+  seed:
+    benchmark: ${APP_SEED_BENCHMARK:true}
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:3000}
+
+springdoc:
+  api-docs:
+    path: /api-docs
+  swagger-ui:
+    path: /swagger-ui.html
