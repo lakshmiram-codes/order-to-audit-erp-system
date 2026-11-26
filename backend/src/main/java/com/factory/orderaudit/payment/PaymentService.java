@@ -52,10 +52,22 @@ public class PaymentService {
         payment.setRecordedBy(currentUser);
 
         if (req.allocations() != null && !req.allocations().isEmpty()) {
+            // Acquire pessimistic row locks in ascending invoice ID order to prevent deadlocks and over-allocation
+            List<Long> sortedInvoiceIds = req.allocations().stream()
+                    .map(AllocationRequest::invoiceId)
+                    .distinct()
+                    .sorted()
+                    .toList();
+            Map<Long, Invoice> lockedInvoices = new LinkedHashMap<>();
+            for (Long invId : sortedInvoiceIds) {
+                Invoice locked = invoiceRepository.findWithLockById(invId)
+                        .orElseThrow(() -> new ResourceNotFoundException("Invoice not found: " + invId));
+                lockedInvoices.put(invId, locked);
+            }
+
             BigDecimal totalAllocated = BigDecimal.ZERO;
             for (AllocationRequest allocReq : req.allocations()) {
-                Invoice invoice = invoiceRepository.findDetailedById(allocReq.invoiceId())
-                        .orElseThrow(() -> new ResourceNotFoundException("Invoice not found: " + allocReq.invoiceId()));
+                Invoice invoice = lockedInvoices.get(allocReq.invoiceId());
                 if (!invoice.getCustomer().getId().equals(customer.getId())) {
                     throw new BusinessException("Invoice " + invoice.getInvoiceNumber() + " does not belong to customer " + customer.getName());
                 }

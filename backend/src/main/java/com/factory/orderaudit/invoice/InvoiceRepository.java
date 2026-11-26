@@ -1,6 +1,8 @@
 package com.factory.orderaudit.invoice;
 
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -12,7 +14,9 @@ public interface InvoiceRepository extends JpaRepository<Invoice, Long> {
 
     Optional<Invoice> findBySalesOrderId(Long salesOrderId);
 
-    long countByFinancialYear(String financialYear);
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT inv FROM Invoice inv JOIN FETCH inv.customer c WHERE inv.id = :id")
+    Optional<Invoice> findWithLockById(@Param("id") Long id);
 
     @Query("""
             SELECT DISTINCT inv FROM Invoice inv
