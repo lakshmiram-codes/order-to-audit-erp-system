@@ -9,6 +9,7 @@ public record UserDto(
         String email,
         String phone,
         boolean active,
+        boolean accountLocked,
         Set<String> roles
 ) {
     public static UserDto from(User user) {
@@ -19,6 +20,7 @@ public record UserDto(
                 user.getEmail(),
                 user.getPhone(),
                 user.isActive(),
+                user.isAccountLocked(),
                 user.getRoles().stream().map(r -> r.getName().name()).collect(java.util.stream.Collectors.toSet())
         );
     }

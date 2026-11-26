@@ -104,6 +104,28 @@ public class UserService {
     }
 
     @Transactional
+    public UserDto updateLockStatus(Long userId, boolean locked) {
+        User actor = getCurrentUser();
+        User target = getById(userId);
+
+        if (actor.getId().equals(target.getId())) {
+            throw new BusinessException("Users cannot change lock status on their own account");
+        }
+        enforceOwnerProtection(actor, target);
+
+        target.setAccountLocked(locked);
+        target.setUpdatedAt(OffsetDateTime.now());
+        User saved = userRepository.save(target);
+        auditService.log(
+                "USER",
+                saved.getId(),
+                locked ? "ACCOUNT_LOCKED" : "ACCOUNT_UNLOCKED",
+                (locked ? "Locked" : "Unlocked") + " user account " + saved.getUsername()
+        );
+        return UserDto.from(saved);
+    }
+
+    @Transactional
     public UserDto updateRoles(Long userId, UpdateUserRolesRequest req) {
         User actor = getCurrentUser();
         User target = getById(userId);

@@ -143,6 +143,7 @@ class AuthControllerIntegrationTest extends AbstractIntegrationTest {
         u.setActive(true);
         u.setRoles(Set.of(salesmanRole));
         u = userRepository.save(u);
+        final Long targetUserId = u.getId();
 
         String resp = mockMvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -251,5 +252,87 @@ class AuthControllerIntegrationTest extends AbstractIntegrationTest {
         mockMvc.perform(get("/api/auth/me")
                         .header("Authorization", "Bearer " + forgedToken))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void lockedUserCannotLoginExistingJwtRejectedAndUnlockRestoresAccess() throws Exception {
+        String uname = "temp_locked_" + UUID.randomUUID().toString().substring(0, 8);
+        Role salesmanRole = roleRepository.findByName(RoleName.SALESMAN).orElseThrow();
+        User u = new User();
+        u.setUsername(uname);
+        u.setFullName("Temp Locked User");
+        u.setEmail(uname + "@cauverysnacks.in");
+        u.setPasswordHash(passwordEncoder.encode("Password@123"));
+        u.setActive(true);
+        u.setAccountLocked(false);
+        u.setRoles(Set.of(salesmanRole));
+        u = userRepository.save(u);
+        final Long targetUserId = u.getId();
+
+        // Log in before lock
+        String loginResp = mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"" + uname + "\",\"password\":\"Password@123\"}"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String activeToken = objectMapper.readTree(loginResp).path("data").path("token").asText();
+
+        String adminLoginResp = mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"admin\",\"password\":\"Password@123\"}"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String adminToken = objectMapper.readTree(adminLoginResp).path("data").path("token").asText();
+
+        // Admin locks user account while active remains true
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch("/api/users/" + u.getId() + "/lock?locked=true")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.active").value(true))
+                .andExpect(jsonPath("$.data.accountLocked").value(true));
+
+        // Previously issued JWT must immediately fail with 401
+        mockMvc.perform(get("/api/auth/me")
+                        .header("Authorization", "Bearer " + activeToken))
+                .andExpect(status().isUnauthorized());
+
+        // Login while locked must return generic HTTP 401 (no status leak) and log LockedException internally
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"" + uname + "\",\"password\":\"Password@123\"}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.message").value("Invalid username or password"));
+
+        List<AuditLog> lockFailedLogs = auditLogRepository
+                .search("AUTH", uname, org.springframework.data.domain.PageRequest.of(0, 10))
+                .getContent();
+        assertTrue(lockFailedLogs.stream().anyMatch(l ->
+                "LOGIN_FAILED".equals(l.getAction())
+                        && l.getDetails() != null
+                        && l.getDetails().contains("LockedException")));
+
+        // Admin unlocks account -> login succeeds again
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch("/api/users/" + u.getId() + "/lock?locked=false")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.accountLocked").value(false));
+
+        String unlockedResp = mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"" + uname + "\",\"password\":\"Password@123\"}"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String newToken = objectMapper.readTree(unlockedResp).path("data").path("token").asText();
+
+        mockMvc.perform(get("/api/auth/me")
+                        .header("Authorization", "Bearer " + newToken))
+                .andExpect(status().isOk());
+
+        List<AuditLog> userAuditLogs = auditLogRepository
+                .search("USER", "admin", org.springframework.data.domain.PageRequest.of(0, 30))
+                .getContent();
+        assertTrue(userAuditLogs.stream().anyMatch(l -> "ACCOUNT_LOCKED".equals(l.getAction()) && l.getEntityId().equals(targetUserId)));
+        assertTrue(userAuditLogs.stream().anyMatch(l -> "ACCOUNT_UNLOCKED".equals(l.getAction()) && l.getEntityId().equals(targetUserId)));
     }
 }

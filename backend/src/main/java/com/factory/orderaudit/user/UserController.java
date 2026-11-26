@@ -44,6 +44,13 @@ public class UserController {
         return ApiResponse.ok("User status updated", userService.updateActiveStatus(id, active));
     }
 
+    @PatchMapping("/{id}/lock")
+    @PreAuthorize("hasAnyRole('ADMIN','OWNER')")
+    @Operation(summary = "Lock or unlock a user account")
+    public ApiResponse<UserDto> updateLockStatus(@PathVariable Long id, @RequestParam boolean locked) {
+        return ApiResponse.ok("User lock status updated", userService.updateLockStatus(id, locked));
+    }
+
     @PutMapping("/{id}/roles")
     @PreAuthorize("hasAnyRole('ADMIN','OWNER')")
     @Operation(summary = "Update user assigned roles")

@@ -284,6 +284,17 @@ class RoleBasedAccessControlIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.roles[0]").value("PRODUCTION_SUPERVISOR"));
 
+        // Non-admin user cannot change lock status (403); ADMIN cannot lock self (400) or OWNER (403)
+        mockMvc.perform(patch("/api/users/" + createdUserId + "/lock?locked=true")
+                        .header("Authorization", "Bearer " + auditorToken))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(patch("/api/users/" + adminId + "/lock?locked=true")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(patch("/api/users/" + ownerId + "/lock?locked=true")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isForbidden());
+
         // ADMIN deactivates the created user -> login returns generic 401
         mockMvc.perform(patch("/api/users/" + createdUserId + "/status?active=false")
                         .header("Authorization", "Bearer " + adminToken))

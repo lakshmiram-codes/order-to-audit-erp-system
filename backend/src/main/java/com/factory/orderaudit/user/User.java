@@ -38,6 +38,9 @@ public class User {
     @Column(nullable = false)
     private boolean active = true;
 
+    @Column(name = "account_locked", nullable = false)
+    private boolean accountLocked = false;
+
     @Column(name = "token_version", nullable = false)
     private long tokenVersion = 0L;
 
