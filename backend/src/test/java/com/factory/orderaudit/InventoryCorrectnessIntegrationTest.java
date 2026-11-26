@@ -1,0 +1,173 @@
+package com.factory.orderaudit;
+
+import com.factory.orderaudit.inventory.*;
+import com.factory.orderaudit.user.User;
+import com.factory.orderaudit.user.UserRepository;
+import jakarta.persistence.EntityManager;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContext;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class InventoryCorrectnessIntegrationTest extends AbstractIntegrationTest {
+
+    @Autowired
+    private InventoryService inventoryService;
+
+    @Autowired
+    private StockBalanceRepository stockBalanceRepository;
+
+    @Autowired
+    private StockLedgerRepository stockLedgerRepository;
+
+    @Autowired
+    private UserRepository userRepository;
+
+    @Autowired
+    private EntityManager entityManager;
+
+    @Autowired
+    private TransactionTemplate transactionTemplate;
+
+    private void runAsAdmin(Runnable action) {
+        SecurityContext ctx = SecurityContextHolder.createEmptyContext();
+        ctx.setAuthentication(new UsernamePasswordAuthenticationToken(
+                "admin", null, List.of(new SimpleGrantedAuthority("ROLE_ADMIN"))));
+        SecurityContextHolder.setContext(ctx);
+        try {
+            action.run();
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
+    @Test
+    void weightedAverageValueRemainsExactAcrossReceiptsAndConsumptions() {
+        User admin = userRepository.findByUsername("admin").orElseThrow();
+        String code = "TEST-WAVG-" + UUID.randomUUID().toString().substring(0, 6);
+        InventoryItem item = inventoryService.createInventoryItem(new InventoryDtos.CreateInventoryItemRequest(
+                code, "Weighted Avg Test Flour", InventoryItemType.RAW_MATERIAL, "kg", BigDecimal.TEN
+        ));
+
+        // 100 kg @ 42.00 = 4200.00; + 60 kg @ 45.00 = 2700.00 => 160 kg, 6900.00, avg 43.1250
+        inventoryService.recordReceipt(item.getId(), new BigDecimal("100"), "kg", new BigDecimal("42.00"),
+                StockTransactionType.OPENING, "TEST", item.getId(), "T-OPEN", LocalDate.now(), admin, "open");
+        inventoryService.recordReceipt(item.getId(), new BigDecimal("60"), "kg", new BigDecimal("45.00"),
+                StockTransactionType.PURCHASE_RECEIPT, "TEST", item.getId(), "T-PO", LocalDate.now(), admin, "po");
+
+        // Consume 33 kg @ 43.1250 = 1423.125 -> rounded 1423.13
+        var consumed = inventoryService.consumeStock(item.getId(), new BigDecimal("33"), "kg",
+                StockTransactionType.PRODUCTION_ISSUE, "TEST", item.getId(), "T-ISS", LocalDate.now(), admin, "issue");
+        assertEquals(0, new BigDecimal("1423.13").compareTo(consumed.totalCost()));
+
+        StockBalance sb = stockBalanceRepository.findById(item.getId()).orElseThrow();
+        // Remaining value MUST equal oldValue (6900.00) - actual rounded consumption cost (1423.13) = 5476.87
+        assertEquals(0, new BigDecimal("127.0000").compareTo(sb.getQuantityOnHand()));
+        assertEquals(0, new BigDecimal("5476.87").compareTo(sb.getTotalValue()));
+
+        // Reconciliation report must show zero discrepancy against stock_ledger
+        var row = inventoryService.reconcileStock().stream()
+                .filter(r -> r.inventoryItemId().equals(item.getId()))
+                .findFirst().orElseThrow();
+        assertTrue(row.reconciled(), "Balance and ledger value must reconcile with zero drift");
+        assertEquals(0, BigDecimal.ZERO.compareTo(row.qtyDiscrepancy()));
+        assertEquals(0, BigDecimal.ZERO.compareTo(row.valueDiscrepancy()));
+    }
+
+    @Test
+    void increaseAdjustmentsConvertGramsAndMillilitresBeforeValuing() {
+        User admin = userRepository.findByUsername("admin").orElseThrow();
+        String kgCode = "TEST-ADJ-KG-" + UUID.randomUUID().toString().substring(0, 6);
+        InventoryItem flour = inventoryService.createInventoryItem(new InventoryDtos.CreateInventoryItemRequest(
+                kgCode, "Test Flour", InventoryItemType.RAW_MATERIAL, "kg", BigDecimal.ONE
+        ));
+        inventoryService.recordReceipt(flour.getId(), new BigDecimal("10"), "kg", new BigDecimal("42.00"),
+                StockTransactionType.OPENING, "TEST", flour.getId(), "T-KG", LocalDate.now(), admin, "open");
+
+        String lCode = "TEST-ADJ-L-" + UUID.randomUUID().toString().substring(0, 6);
+        InventoryItem oil = inventoryService.createInventoryItem(new InventoryDtos.CreateInventoryItemRequest(
+                lCode, "Test Oil", InventoryItemType.RAW_MATERIAL, "litre", BigDecimal.ONE
+        ));
+        inventoryService.recordReceipt(oil.getId(), new BigDecimal("10"), "litre", new BigDecimal("140.00"),
+                StockTransactionType.OPENING, "TEST", oil.getId(), "T-L", LocalDate.now(), admin, "open");
+
+        runAsAdmin(() -> {
+            // +500 g on 42/kg item => +0.5 kg = +21.00 (total 10.5 kg, value 441.00)
+            inventoryService.recordAdjustment(new InventoryDtos.CreateAdjustmentRequest(
+                    flour.getId(), "INCREASE", new BigDecimal("500"), "g", "Scale recount", LocalDate.now()
+            ));
+            // +500 ml on 140/litre item => +0.5 litre = +70.00 (total 10.5 litre, value 1470.00)
+            inventoryService.recordAdjustment(new InventoryDtos.CreateAdjustmentRequest(
+                    oil.getId(), "INCREASE", new BigDecimal("500"), "ml", "Drum top-up recount", LocalDate.now()
+            ));
+        });
+
+        StockBalance flourBal = stockBalanceRepository.findById(flour.getId()).orElseThrow();
+        assertEquals(0, new BigDecimal("10.5000").compareTo(flourBal.getQuantityOnHand()));
+        assertEquals(0, new BigDecimal("441.00").compareTo(flourBal.getTotalValue()));
+        assertEquals(0, new BigDecimal("42.0000").compareTo(flourBal.getAvgUnitCost()));
+
+        StockBalance oilBal = stockBalanceRepository.findById(oil.getId()).orElseThrow();
+        assertEquals(0, new BigDecimal("10.5000").compareTo(oilBal.getQuantityOnHand()));
+        assertEquals(0, new BigDecimal("1470.00").compareTo(oilBal.getTotalValue()));
+        assertEquals(0, new BigDecimal("140.0000").compareTo(oilBal.getAvgUnitCost()));
+    }
+
+    @Test
+    void detectsDiscrepancyInReconciliationAndEnforcesLedgerImmutabilityAtDbLevel() {
+        User admin = userRepository.findByUsername("admin").orElseThrow();
+        String code = "TEST-IMM-" + UUID.randomUUID().toString().substring(0, 6);
+        InventoryItem item = inventoryService.createInventoryItem(new InventoryDtos.CreateInventoryItemRequest(
+                code, "Immutability Test Item", InventoryItemType.RAW_MATERIAL, "kg", BigDecimal.ONE
+        ));
+        inventoryService.recordReceipt(item.getId(), new BigDecimal("10"), "kg", new BigDecimal("50.00"),
+                StockTransactionType.OPENING, "TEST", item.getId(), "T-IMM", LocalDate.now(), admin, "open");
+
+        Long ledgerId = stockLedgerRepository.findByInventoryItemIdOrderByTransactionDateAscIdAsc(item.getId())
+                .getFirst().getId();
+
+        // Direct SQL UPDATE and DELETE on stock_ledger must be rejected by trg_stock_ledger_immutable
+        assertThrows(Exception.class, () -> transactionTemplate.executeWithoutResult(status -> {
+            entityManager.createNativeQuery("UPDATE stock_ledger SET quantity_delta = 999 WHERE id = :id")
+                    .setParameter("id", ledgerId)
+                    .executeUpdate();
+        }));
+
+        assertThrows(Exception.class, () -> transactionTemplate.executeWithoutResult(status -> {
+            entityManager.createNativeQuery("DELETE FROM stock_ledger WHERE id = :id")
+                    .setParameter("id", ledgerId)
+                    .executeUpdate();
+        }));
+
+        // Simulate external balance corruption and verify reconciliation detects & audits correction
+        transactionTemplate.executeWithoutResult(status -> {
+            entityManager.createNativeQuery("UPDATE stock_balances SET quantity_on_hand = 12.0000 WHERE inventory_item_id = :id")
+                    .setParameter("id", item.getId())
+                    .executeUpdate();
+        });
+
+        var discrepancy = inventoryService.reconcileStock().stream()
+                .filter(r -> r.inventoryItemId().equals(item.getId()))
+                .findFirst().orElseThrow();
+        assertFalse(discrepancy.reconciled());
+        assertEquals(0, new BigDecimal("2.0000").compareTo(discrepancy.qtyDiscrepancy()));
+
+        runAsAdmin(() -> inventoryService.reconcileItem(item.getId(), "Physical recount correction"));
+
+        var reconciled = inventoryService.reconcileStock().stream()
+                .filter(r -> r.inventoryItemId().equals(item.getId()))
+                .findFirst().orElseThrow();
+        assertTrue(reconciled.reconciled());
+    }
+}

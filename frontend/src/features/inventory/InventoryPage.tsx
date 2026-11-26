@@ -11,6 +11,18 @@ export default function InventoryPage() {
   const [typeFilter, setTypeFilter] = useState<string>('');
   const [search, setSearch] = useState('');
   const [summary, setSummary] = useState<StockSummary[]>([]);
+  const [reconciliation, setReconciliation] = useState<{
+    inventoryItemId: number;
+    itemCode: string;
+    itemName: string;
+    balanceQty: number;
+    ledgerQty: number;
+    qtyDiscrepancy: number;
+    balanceValue: number;
+    ledgerValue: number;
+    valueDiscrepancy: number;
+    reconciled: boolean;
+  }[]>([]);
   const [ledger, setLedger] = useState<StockLedgerEntry[]>([]);
   const [ledgerItemId, setLedgerItemId] = useState<string>('');
   const [fromDate, setFromDate] = useState('');
@@ -38,12 +50,14 @@ export default function InventoryPage() {
       if (fromDate) ledParams.fromDate = fromDate;
       if (toDate) ledParams.toDate = toDate;
 
-      const [sumRes, ledRes] = await Promise.all([
+      const [sumRes, ledRes, recRes] = await Promise.all([
         api.get<ApiResponse<StockSummary[]>>('/inventory/summary', { params: sumParams }),
         api.get<ApiResponse<PageResponse<StockLedgerEntry>>>('/inventory/ledger', { params: ledParams }),
+        api.get<ApiResponse<typeof reconciliation>>('/inventory/reconciliation'),
       ]);
       setSummary(sumRes.data.data);
       setLedger(ledRes.data.data.content);
+      setReconciliation(recRes.data.data);
       if (sumRes.data.data.length > 0 && adjItemId === 0) {
         setAdjItemId(sumRes.data.data[0].inventoryItemId);
       }
@@ -251,6 +265,66 @@ export default function InventoryPage() {
                   <td className="px-4 py-2.5 text-right tabular-nums">{formatInr(l.unitCost)}</td>
                   <td className="px-4 py-2.5 font-mono">{l.sourceDocType} • {l.sourceDocNumber}</td>
                   <td className="px-4 py-2.5 text-slate-500">{l.createdByUsername}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Ledger vs Balance Reconciliation */}
+      <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+          <span className="font-semibold text-sm text-slate-900">Stock Balance vs Ledger Reconciliation</span>
+          <span className="text-xs text-slate-500">
+            {reconciliation.every((r) => r.reconciled) ? 'All items reconciled (0 discrepancies)' : 'Discrepancies detected'}
+          </span>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs text-left">
+            <thead className="bg-slate-50 text-slate-500 uppercase border-b border-slate-200">
+              <tr>
+                <th className="px-4 py-2.5">Item</th>
+                <th className="px-4 py-2.5 text-right">Balance Qty</th>
+                <th className="px-4 py-2.5 text-right">Ledger Sum Qty</th>
+                <th className="px-4 py-2.5 text-right">Qty Diff</th>
+                <th className="px-4 py-2.5 text-right">Balance Value</th>
+                <th className="px-4 py-2.5 text-right">Ledger Value</th>
+                <th className="px-4 py-2.5 text-right">Value Diff</th>
+                <th className="px-4 py-2.5">Status</th>
+                {canAdjust && <th className="px-4 py-2.5">Action</th>}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {reconciliation.map((r) => (
+                <tr key={r.inventoryItemId}>
+                  <td className="px-4 py-2 font-medium text-slate-900">{r.itemName}</td>
+                  <td className="px-4 py-2 text-right tabular-nums">{formatQty(r.balanceQty)}</td>
+                  <td className="px-4 py-2 text-right tabular-nums">{formatQty(r.ledgerQty)}</td>
+                  <td className={`px-4 py-2 text-right tabular-nums ${r.qtyDiscrepancy !== 0 ? 'text-rose-700 font-bold' : ''}`}>
+                    {formatQty(r.qtyDiscrepancy)}
+                  </td>
+                  <td className="px-4 py-2 text-right tabular-nums">{formatInr(r.balanceValue)}</td>
+                  <td className="px-4 py-2 text-right tabular-nums">{formatInr(r.ledgerValue)}</td>
+                  <td className={`px-4 py-2 text-right tabular-nums ${r.valueDiscrepancy !== 0 ? 'text-rose-700 font-bold' : ''}`}>
+                    {formatInr(r.valueDiscrepancy)}
+                  </td>
+                  <td className="px-4 py-2"><StatusBadge status={r.reconciled ? 'OK' : 'FLAGGED'} /></td>
+                  {canAdjust && (
+                    <td className="px-4 py-2">
+                      {!r.reconciled && (
+                        <button
+                          onClick={async () => {
+                            await api.post(`/inventory/reconcile/${r.inventoryItemId}`);
+                            load();
+                          }}
+                          className="px-2 py-1 bg-amber-600 text-white rounded text-xs font-medium"
+                        >
+                          Reconcile
+                        </button>
+                      )}
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>

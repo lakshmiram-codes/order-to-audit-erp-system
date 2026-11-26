@@ -127,4 +127,19 @@ public class InventoryDtos {
             BigDecimal unitCost,
             BigDecimal totalCost
     ) {}
+
+    public record StockReconciliationDto(
+            Long inventoryItemId,
+            String itemCode,
+            String itemName,
+            InventoryItemType itemType,
+            String unitCode,
+            BigDecimal balanceQty,
+            BigDecimal ledgerQty,
+            BigDecimal qtyDiscrepancy,
+            BigDecimal balanceValue,
+            BigDecimal ledgerValue,
+            BigDecimal valueDiscrepancy,
+            boolean reconciled
+    ) {}
 }

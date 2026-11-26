@@ -158,10 +158,14 @@ public class InventoryService {
         BigDecimal newQty = balance.getQuantityOnHand().subtract(qtyInBase).setScale(4, RoundingMode.HALF_UP);
         BigDecimal newValue = newQty.compareTo(BigDecimal.ZERO) == 0
                 ? BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP)
-                : newQty.multiply(unitCost).setScale(2, RoundingMode.HALF_UP);
+                : balance.getTotalValue().subtract(totalCost).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal newAvgCost = newQty.compareTo(BigDecimal.ZERO) > 0
+                ? newValue.divide(newQty, 4, RoundingMode.HALF_UP)
+                : unitCost;
 
         balance.setQuantityOnHand(newQty);
         balance.setTotalValue(newValue);
+        balance.setAvgUnitCost(newAvgCost);
         balance.setUpdatedAt(OffsetDateTime.now());
         stockBalanceRepository.save(balance);
 
@@ -210,12 +214,14 @@ public class InventoryService {
         StockAdjustment saved = stockAdjustmentRepository.save(adj);
 
         if ("INCREASE".equals(type)) {
-            StockBalance currentBalance = stockBalanceRepository.findById(item.getId())
+            StockBalance currentBalance = stockBalanceRepository.findWithLockByInventoryItemId(item.getId())
                     .orElseThrow(() -> new ResourceNotFoundException("Stock balance missing"));
+            // Convert adjustment quantity to base unit before multiplying by base-unit avgUnitCost
+            BigDecimal qtyInBase = unitConversionService.convert(request.quantity(), request.unitCode(), item.getUnitCode());
             recordReceipt(
                     item.getId(),
-                    request.quantity(),
-                    request.unitCode(),
+                    qtyInBase,
+                    item.getUnitCode(),
                     currentBalance.getAvgUnitCost(),
                     StockTransactionType.ADJUSTMENT_IN,
                     "STOCK_ADJUSTMENT",
@@ -283,9 +289,130 @@ public class InventoryService {
 
     @Transactional(readOnly = true)
     public BigDecimal getAvailableStockForProduct(Long productId) {
-        return inventoryItemRepository.findByProductId(productId)
+        return inventoryItemRepository.findByProductIdOrderByIdAsc(productId).stream()
+                .map(ii -> stockBalanceRepository.findById(ii.getId())
+                        .map(StockBalance::getQuantityOnHand)
+                        .orElse(BigDecimal.ZERO))
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    @Transactional(readOnly = true)
+    public BigDecimal getAvailableStockForPackSize(Long productId, Long packSizeId) {
+        return inventoryItemRepository.resolveFinishedGoodItem(productId, packSizeId)
                 .flatMap(ii -> stockBalanceRepository.findById(ii.getId()))
                 .map(StockBalance::getQuantityOnHand)
                 .orElse(BigDecimal.ZERO);
+    }
+
+    @Transactional(readOnly = true)
+    public List<StockReconciliationDto> reconcileStock() {
+        List<StockBalance> balances = stockBalanceRepository.searchSummary(null, null);
+        return balances.stream().map(sb -> buildReconciliationRow(sb)).toList();
+    }
+
+    @Transactional
+    public StockReconciliationDto reconcileItem(Long inventoryItemId, String reason) {
+        User currentUser = userService.getCurrentUser();
+        StockBalance sb = stockBalanceRepository.findWithLockByInventoryItemId(inventoryItemId)
+                .orElseThrow(() -> new ResourceNotFoundException("Stock balance not found: " + inventoryItemId));
+        StockReconciliationDto row = buildReconciliationRow(sb);
+        if (row.reconciled()) {
+            return row;
+        }
+
+        // If quantity differs, create an explicit audited StockAdjustment + StockLedger entry rather than overwriting silently
+        if (row.qtyDiscrepancy().compareTo(BigDecimal.ZERO) != 0) {
+            BigDecimal absDiff = row.qtyDiscrepancy().abs();
+            // qtyDiscrepancy = balanceQty - ledgerQty; if > 0, ledger needs INCREASE to match balance; if < 0, DECREASE
+            String adjType = row.qtyDiscrepancy().compareTo(BigDecimal.ZERO) > 0 ? "INCREASE" : "DECREASE";
+            String adjReason = (reason != null && !reason.isBlank())
+                    ? reason.trim()
+                    : "Audited ledger reconciliation (" + adjType + " " + absDiff + " " + sb.getInventoryItem().getUnitCode() + ")";
+            String adjNumber = "REC-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
+            StockAdjustment adj = new StockAdjustment();
+            adj.setAdjustmentNumber(adjNumber);
+            adj.setInventoryItem(sb.getInventoryItem());
+            adj.setAdjustmentType(adjType);
+            adj.setQuantity(absDiff);
+            adj.setUnitCode(sb.getInventoryItem().getUnitCode());
+            adj.setReason(adjReason);
+            adj.setAdjustmentDate(LocalDate.now());
+            adj.setCreatedBy(currentUser);
+            StockAdjustment savedAdj = stockAdjustmentRepository.save(adj);
+
+            StockLedger ledger = new StockLedger();
+            ledger.setInventoryItem(sb.getInventoryItem());
+            ledger.setTransactionType("INCREASE".equals(adjType)
+                    ? StockTransactionType.ADJUSTMENT_IN
+                    : StockTransactionType.ADJUSTMENT_OUT);
+            BigDecimal signedDelta = row.qtyDiscrepancy();
+            ledger.setQuantityDelta(signedDelta);
+            ledger.setBalanceAfter(sb.getQuantityOnHand());
+            ledger.setUnitCode(sb.getInventoryItem().getUnitCode());
+            ledger.setUnitCost(sb.getAvgUnitCost());
+            ledger.setTotalCost(absDiff.multiply(sb.getAvgUnitCost()).setScale(2, RoundingMode.HALF_UP));
+            ledger.setSourceDocType("STOCK_RECONCILIATION");
+            ledger.setSourceDocId(savedAdj.getId());
+            ledger.setSourceDocNumber(adjNumber);
+            ledger.setTransactionDate(LocalDate.now());
+            ledger.setCreatedBy(currentUser);
+            ledger.setRemarks(adjReason);
+            stockLedgerRepository.save(ledger);
+
+            BigDecimal newLedgerValue = row.ledgerValue().add(
+                    "INCREASE".equals(adjType) ? ledger.getTotalCost() : ledger.getTotalCost().negate());
+            sb.setTotalValue(newLedgerValue.max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP));
+            stockBalanceRepository.save(sb);
+
+            auditService.log("STOCK_RECONCILIATION", sb.getInventoryItem().getId(), "RECONCILED",
+                    adjNumber + " qtyDiscrepancy=" + row.qtyDiscrepancy() + " reason=" + adjReason);
+        } else if (row.valueDiscrepancy().compareTo(BigDecimal.ZERO) != 0) {
+            sb.setTotalValue(row.ledgerValue());
+            if (sb.getQuantityOnHand().compareTo(BigDecimal.ZERO) > 0) {
+                sb.setAvgUnitCost(row.ledgerValue().divide(sb.getQuantityOnHand(), 4, RoundingMode.HALF_UP));
+            }
+            stockBalanceRepository.save(sb);
+            auditService.log("STOCK_RECONCILIATION", sb.getInventoryItem().getId(), "VALUE_RECONCILED",
+                    "Aligned total_value to ledgerValue=" + row.ledgerValue());
+        }
+
+        return buildReconciliationRow(stockBalanceRepository.findWithLockByInventoryItemId(inventoryItemId).orElseThrow());
+    }
+
+    private StockReconciliationDto buildReconciliationRow(StockBalance sb) {
+        InventoryItem item = sb.getInventoryItem();
+        List<StockLedger> entries = stockLedgerRepository.findByInventoryItemIdOrderByTransactionDateAscIdAsc(item.getId());
+
+        BigDecimal ledgerQty = BigDecimal.ZERO.setScale(4, RoundingMode.HALF_UP);
+        BigDecimal ledgerValue = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+        for (StockLedger sl : entries) {
+            ledgerQty = ledgerQty.add(sl.getQuantityDelta());
+            if (sl.getQuantityDelta().compareTo(BigDecimal.ZERO) >= 0) {
+                ledgerValue = ledgerValue.add(sl.getTotalCost());
+            } else {
+                ledgerValue = ledgerValue.subtract(sl.getTotalCost());
+            }
+        }
+        ledgerQty = ledgerQty.setScale(4, RoundingMode.HALF_UP);
+        ledgerValue = ledgerValue.setScale(2, RoundingMode.HALF_UP);
+
+        BigDecimal qtyDisc = sb.getQuantityOnHand().subtract(ledgerQty).setScale(4, RoundingMode.HALF_UP);
+        BigDecimal valDisc = sb.getTotalValue().subtract(ledgerValue).setScale(2, RoundingMode.HALF_UP);
+        boolean reconciled = qtyDisc.compareTo(BigDecimal.ZERO) == 0 && valDisc.compareTo(BigDecimal.ZERO) == 0;
+
+        return new StockReconciliationDto(
+                item.getId(),
+                item.getCode(),
+                item.getName(),
+                item.getItemType(),
+                item.getUnitCode(),
+                sb.getQuantityOnHand(),
+                ledgerQty,
+                qtyDisc,
+                sb.getTotalValue(),
+                ledgerValue,
+                valDisc,
+                reconciled
+        );
     }
 }

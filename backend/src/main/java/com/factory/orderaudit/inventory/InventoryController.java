@@ -65,4 +65,19 @@ public class InventoryController {
         inventoryService.recordAdjustment(request);
         return ApiResponse.ok("Stock adjusted successfully", null);
     }
+
+    @GetMapping("/reconciliation")
+    @PreAuthorize("hasAnyRole('ADMIN','PRODUCTION_SUPERVISOR','ACCOUNTANT_AUDITOR','OWNER')")
+    public ApiResponse<List<StockReconciliationDto>> reconcileReport() {
+        return ApiResponse.ok(inventoryService.reconcileStock());
+    }
+
+    @PostMapping("/reconcile/{itemId}")
+    @PreAuthorize("hasAnyRole('ADMIN','PRODUCTION_SUPERVISOR')")
+    public ApiResponse<StockReconciliationDto> reconcileItem(
+            @PathVariable Long itemId,
+            @RequestParam(required = false) String reason
+    ) {
+        return ApiResponse.ok("Stock reconciliation processed", inventoryService.reconcileItem(itemId, reason));
+    }
 }
