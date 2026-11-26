@@ -1,5 +1,6 @@
 package com.factory.orderaudit.production;
 
+import com.factory.orderaudit.bom.BomItem;
 import com.factory.orderaudit.inventory.InventoryItem;
 import com.factory.orderaudit.inventory.InventoryItemType;
 import jakarta.persistence.*;
@@ -29,6 +30,13 @@ public class MaterialIssue {
     @JoinColumn(name = "inventory_item_id", nullable = false)
     private InventoryItem inventoryItem;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "bom_item_id")
+    private BomItem bomItem;
+
+    @Column(name = "material_name_snapshot", length = 150)
+    private String materialNameSnapshot;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "item_role", nullable = false, length = 30)
     private InventoryItemType itemRole;
@@ -36,11 +44,23 @@ public class MaterialIssue {
     @Column(name = "planned_qty", nullable = false, precision = 14, scale = 4)
     private BigDecimal plannedQty;
 
+    @Column(name = "planned_base_qty", precision = 14, scale = 4)
+    private BigDecimal plannedBaseQty;
+
     @Column(name = "issued_qty", nullable = false, precision = 14, scale = 4)
     private BigDecimal issuedQty = BigDecimal.ZERO;
 
+    @Column(name = "actual_consumed_qty", nullable = false, precision = 14, scale = 4)
+    private BigDecimal actualConsumedQty = BigDecimal.ZERO;
+
     @Column(name = "wastage_qty", nullable = false, precision = 14, scale = 4)
     private BigDecimal wastageQty = BigDecimal.ZERO;
+
+    @Column(name = "returned_qty", nullable = false, precision = 14, scale = 4)
+    private BigDecimal returnedQty = BigDecimal.ZERO;
+
+    @Column(name = "actual_base_qty", nullable = false, precision = 14, scale = 4)
+    private BigDecimal actualBaseQty = BigDecimal.ZERO;
 
     @Column(name = "unit_code", nullable = false, length = 20)
     private String unitCode;
@@ -65,4 +85,7 @@ public class MaterialIssue {
 
     @Column(name = "confirmed_at")
     private OffsetDateTime confirmedAt;
+
+    @Column(length = 255)
+    private String remarks;
 }

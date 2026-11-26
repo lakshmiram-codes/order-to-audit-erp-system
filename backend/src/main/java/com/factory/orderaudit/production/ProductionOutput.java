@@ -1,5 +1,7 @@
 package com.factory.orderaudit.production;
 
+import com.factory.orderaudit.product.Product;
+import com.factory.orderaudit.product.ProductPackSize;
 import com.factory.orderaudit.user.User;
 import jakarta.persistence.*;
 import lombok.Getter;
@@ -23,6 +25,17 @@ public class ProductionOutput {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "production_run_id", nullable = false)
     private ProductionRun productionRun;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "product_id")
+    private Product product;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "pack_size_id")
+    private ProductPackSize packSize;
+
+    @Column(name = "unit_code", length = 20)
+    private String unitCode;
 
     @Column(name = "good_output_qty", nullable = false, precision = 14, scale = 4)
     private BigDecimal goodOutputQty;

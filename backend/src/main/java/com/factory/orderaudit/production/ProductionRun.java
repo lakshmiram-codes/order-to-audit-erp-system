@@ -37,6 +37,9 @@ public class ProductionRun {
     @JoinColumn(name = "bom_id", nullable = false)
     private BillOfMaterials bom;
 
+    @Column(name = "bom_version_number")
+    private Integer bomVersionNumber;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "pack_size_id")
     private ProductPackSize packSize;
@@ -47,8 +50,20 @@ public class ProductionRun {
     @Column(name = "production_date", nullable = false)
     private LocalDate productionDate;
 
+    @Column(name = "planned_start_at")
+    private OffsetDateTime plannedStartAt;
+
+    @Column(name = "started_at")
+    private OffsetDateTime startedAt;
+
+    @Column(name = "completed_at")
+    private OffsetDateTime completedAt;
+
     @Column(name = "expected_output_qty", nullable = false, precision = 14, scale = 4)
     private BigDecimal expectedOutputQty;
+
+    @Column(name = "expected_output_unit_code", length = 20)
+    private String expectedOutputUnitCode;
 
     @Column(name = "actual_good_output", precision = 14, scale = 4)
     private BigDecimal actualGoodOutput;
@@ -74,6 +89,9 @@ public class ProductionRun {
     @Column(name = "consumption_alert", nullable = false)
     private boolean consumptionAlert = false;
 
+    @Column(name = "actuals_recorded", nullable = false)
+    private boolean actualsRecorded = false;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 30)
     private ProductionRunStatus status = ProductionRunStatus.CREATED;
@@ -94,6 +112,13 @@ public class ProductionRun {
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private OffsetDateTime createdAt = OffsetDateTime.now();
+
+    @Column(name = "updated_at", nullable = false)
+    private OffsetDateTime updatedAt = OffsetDateTime.now();
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "updated_by")
+    private User updatedBy;
 
     @OneToMany(mappedBy = "productionRun", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<MaterialIssue> materialIssues = new ArrayList<>();

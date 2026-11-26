@@ -88,4 +88,17 @@ public interface StockLedgerRepository extends JpaRepository<StockLedger, Long> 
     List<StockLedger> findByInventoryItemIdOrderByTransactionDateAscIdAsc(Long inventoryItemId);
 
     List<StockLedger> findTop50ByInventoryItemIdOrderByTransactionDateDescIdDesc(Long inventoryItemId);
+
+    @Query("""
+            SELECT sl FROM StockLedger sl
+            JOIN FETCH sl.inventoryItem ii
+            LEFT JOIN FETCH sl.createdBy u
+            WHERE sl.sourceDocType = :sourceDocType
+              AND sl.sourceDocId = :sourceDocId
+            ORDER BY sl.id ASC
+            """)
+    List<StockLedger> findBySourceDocOrderByIdAsc(
+            @Param("sourceDocType") String sourceDocType,
+            @Param("sourceDocId") Long sourceDocId
+    );
 }

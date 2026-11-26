@@ -27,8 +27,8 @@ Authorization is enforced in two layers:
 | **Create Inventory Items, Opening Stock, Adjustments & Reconcile Discrepancies** | ❌ | ✅ | ❌ | ❌ | ❌ |
 | **View BOM Versions, History, Comparison & Read-Only Scaling Calculator** | ❌ | ✅ | ✅ | ✅ (RO) | ✅ (RO) |
 | **Create / Edit Draft BOM, Create Version, Activate & Deactivate Versions** | ❌ | ✅ | ✅ | ❌ | ❌ |
-| **View Production Runs (`/api/production-runs`)** | ❌ | ✅ | ✅ | ✅ (RO) | ✅ (RO) |
-| **Create Run, Issue Materials, Post Output, Add Expenses** | ❌ | ✅ | ✅ | ❌ | ❌ |
+| **View Production Runs, Availability, Variance & Ledger (`/api/production/**`, `/api/production-runs/**`)** | ❌ | ✅ | ✅ | ✅ (RO) | ✅ (RO) |
+| **Create/Edit Draft Run, Start Production, Record Actuals/Output, Complete, Cancel** | ❌ | ✅ | ✅ | ❌ | ❌ |
 | **View Costing & Cost per Packet (`/api/costing`)** | ❌ | ✅ | ✅ | ✅ (RO) | ✅ (RO) |
 | **Create Sales Order (`POST /api/orders`)** | ✅ (Assigned customers only) | ✅ | ❌ | ❌ | ❌ |
 | **View Sales Orders (`GET /api/orders`)** | ✅ (Own only) | ✅ (All) | ❌ | ✅ (RO) | ✅ (RO) |
@@ -65,8 +65,8 @@ Authorization is enforced in two layers:
 | `InventoryController` | `POST /api/inventory/items`, `/opening-stock`, `/adjustments`, `/reconcile/{itemId}` | `hasRole('ADMIN')` |
 | `BomController` | `GET /api/boms/**`, `POST /api/boms/{id}/calculate` (read-only) | `hasAnyRole('ADMIN','PRODUCTION_SUPERVISOR','ACCOUNTANT_AUDITOR','OWNER')` |
 | `BomController` | `POST /api/boms`, `PUT /{id}`, `POST /{id}/create-version`, `.../activate`, `.../deactivate`, `PATCH /{id}/active` | `hasAnyRole('ADMIN','PRODUCTION_SUPERVISOR')` |
-| `ProductionController` | `GET /api/production-runs/**` | `hasAnyRole('ADMIN','PRODUCTION_SUPERVISOR','ACCOUNTANT_AUDITOR','OWNER')` |
-| `ProductionController` | `POST /api/production-runs/**` | `hasAnyRole('ADMIN','PRODUCTION_SUPERVISOR')` |
+| `ProductionController` | `GET /api/production/**`, `/api/production-runs/**` (`availability`, `variance`, `ledger`) | `hasAnyRole('ADMIN','PRODUCTION_SUPERVISOR','ACCOUNTANT_AUDITOR','OWNER')` |
+| `ProductionController` | `POST/PUT /api/production/**`, `/api/production-runs/**` (`start`, `materials/actual`, `output`, `complete`, `cancel`) | `hasAnyRole('ADMIN','PRODUCTION_SUPERVISOR')` |
 | `CostingController` | `GET /api/costing/**` | `hasAnyRole('ADMIN','PRODUCTION_SUPERVISOR','ACCOUNTANT_AUDITOR','OWNER')` |
 | `SalesOrderController` | `GET /api/orders/**` | `hasAnyRole('SALESMAN','ADMIN','OWNER','ACCOUNTANT_AUDITOR')` (service restricts `SALESMAN` to own orders) |
 | `SalesOrderController` | `POST /api/orders` | `hasAnyRole('SALESMAN','ADMIN')` (`SALESMAN` restricted to assigned customers) |

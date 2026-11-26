@@ -202,8 +202,9 @@ Schema changes are managed strictly by **Flyway** (`spring.flyway.enabled=true`)
 - `backend/src/main/resources/db/migration/V6__phase4_master_data.sql` — Phase 4 customer, supplier, product, pack-size, and pricing enhancements
 - `backend/src/main/resources/db/migration/V7__phase5_purchase_inventory.sql` — Phase 5 purchase invoice/receipt tracking, `base_quantity`, and audited adjustment `reason_code`
 - `backend/src/main/resources/db/migration/V8__phase6_bom_management.sql` — Phase 6 BOM codes, pack-size scoping, status lifecycle, `base_qty`, and single-active-version unique index
+- `backend/src/main/resources/db/migration/V9__phase7_production_management.sql` — Phase 7 production BOM snapshots, planned/actual/returned material fields, timestamps, and output snapshots
 
-Migrations execute automatically in version order (`V1 → V8`) whenever the backend starts against PostgreSQL. On a clean database with `dev` profile enabled, `UserSeeder` and `BenchmarkDataSeeder` execute after Flyway completes.
+Migrations execute automatically in version order (`V1 → V9`) whenever the backend starts against PostgreSQL. On a clean database with `dev` profile enabled, `UserSeeder` and `BenchmarkDataSeeder` execute after Flyway completes.
 
 ---
 
@@ -219,6 +220,11 @@ Key Phase 6 BOM Management endpoints (`/api/boms`):
 - `GET /api/boms/{id}`, `GET /api/boms/product/{productId}`, `GET /api/boms/{id}/versions`, `GET /api/boms/{id}/compare/{otherId}`
 - `POST /api/boms/{id}/calculate` (or `GET /api/boms/{id}/calculate?requestedOutputQty=`) — read-only scaled material estimate
 - `POST /api/boms`, `PUT /api/boms/{id}` (drafts only), `POST /api/boms/{id}/create-version`, `POST /api/boms/{id}/activate`, `POST /api/boms/{id}/deactivate`, `PATCH /api/boms/{id}/active` (`ADMIN`, `PRODUCTION_SUPERVISOR`)
+
+Key Phase 7 Production Management endpoints (`/api/production` and `/api/production-runs`):
+- `GET /api/production?fromDate=&toDate=&productId=&packSizeId=&supervisorId=&status=&search=` — filtered production history (`ADMIN`, `PRODUCTION_SUPERVISOR`, `OWNER`, `ACCOUNTANT_AUDITOR`)
+- `GET /api/production/{id}`, `GET /api/production/{id}/availability`, `GET /api/production/{id}/variance`, `GET /api/production/{id}/ledger`
+- `POST /api/production`, `PUT /api/production/{id}`, `POST /api/production/{id}/start`, `PUT /api/production/{id}/materials/actual`, `PUT /api/production/{id}/output`, `POST /api/production/{id}/complete`, `POST /api/production/{id}/cancel` (`ADMIN`, `PRODUCTION_SUPERVISOR`)
 
 ---
 
@@ -301,6 +307,7 @@ Tests include:
 - `InventoryCorrectnessIntegrationTest` — `oldValue - totalCost` weighted average precision, adjustments, duplicate opening guard, reconciliation detection/correction, and DB-level `trg_stock_ledger_immutable` enforcement
 - `PurchaseAndInventoryIntegrationTest` — purchase lifecycle, unit conversion, reversal, concurrent double-receive/multi-PO protection, low-stock alerts, and Phase 5 RBAC
 - `BomManagementIntegrationTest` — benchmark Murukku 200g BOM, 400-packet read-only scaling (`80 kg`, `20 L`, `2.4 kg`, `400`, `20`), version cloning & comparison, concurrent activation locking, validations, audit events, and 5-role RBAC
+- `ProductionManagementIntegrationTest` — Phase 7 production lifecycle (`DRAFT`/`PLANNED` -> `IN_PROGRESS` -> `COMPLETED` / `CANCELLED`), availability checks, shortage rollback, actuals/returns/damaged reconciliation without double-decrement, rejected output exclusion, exact benchmark balances (`120 kg`, `19.5 L`, `3.8 kg`, `306`, `21`, `238 pkts`), variance tolerance (`-6%` yield, `+5%` oil), concurrency safety, and 5-role RBAC
 - `PackagingAndPackSizeIntegrationTest` — BOM-driven packaging consumption without hard-coded names and multi-pack-size (`500 g` vs `200 g`) isolated finished-goods stock sharing a base BOM
 - `UnitConversionServiceTest` & `JwtServiceProdValidationTest` — unit conversions, incompatible unit rejection, and `prod` JWT secret enforcement
 - `ConcurrencyAndIntegrityIntegrationTest` — multi-threaded concurrent dispatch protection using `PESSIMISTIC_WRITE` lock

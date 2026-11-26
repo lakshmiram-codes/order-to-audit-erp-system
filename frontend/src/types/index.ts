@@ -330,16 +330,33 @@ export interface BomVersionComparison {
   diffs: BomVersionComparisonItem[];
 }
 
+export type ProductionRunStatus =
+  | 'CREATED'
+  | 'DRAFT'
+  | 'PLANNED'
+  | 'IN_PROGRESS'
+  | 'MATERIALS_ISSUED'
+  | 'COMPLETED'
+  | 'POSTED'
+  | 'CANCELLED';
+
+export type VarianceStatus = 'WITHIN_TOLERANCE' | 'ABOVE_TOLERANCE' | 'NOT_APPLICABLE';
+
 export interface MaterialIssue {
   id: number;
   inventoryItemId: number;
   itemCode: string;
   itemName: string;
   itemRole: InventoryItemType;
-  packagingRule?: 'UNIT_PACK' | 'OUTER_CARTON' | 'BOM_PROPORTIONAL';
+  packagingRule?: PackagingRule;
   plannedQty: number;
+  plannedBaseQty: number;
+  baseUnitCode: string;
   issuedQty: number;
+  actualConsumedQty: number;
   wastageQty: number;
+  returnedQty: number;
+  actualBaseQty: number;
   unitCode: string;
   availableStock: number;
   varianceQty: number;
@@ -348,6 +365,80 @@ export interface MaterialIssue {
   unitCost: number;
   totalCost: number;
   confirmed: boolean;
+  remarks?: string;
+}
+
+export interface ProductionOutputSnapshot {
+  id: number;
+  productId: number;
+  packSizeId?: number;
+  unitCode: string;
+  goodOutputQty: number;
+  rejectedOutputQty: number;
+  recordedAt: string;
+  recordedByUsername: string;
+  remarks?: string;
+}
+
+export interface MaterialAvailability {
+  inventoryItemId: number;
+  itemCode: string;
+  itemName: string;
+  itemRole: InventoryItemType;
+  requiredQty: number;
+  unitCode: string;
+  requiredBaseQty: number;
+  baseUnitCode: string;
+  availableBaseQty: number;
+  shortageBaseQty: number;
+  availableQty: number;
+  shortageQty: number;
+  sufficient: boolean;
+}
+
+export interface ProductionAvailability {
+  productionRunId: number;
+  runNumber: string;
+  plannedOutputQty: number;
+  outputUnitCode: string;
+  allSufficient: boolean;
+  materials: MaterialAvailability[];
+}
+
+export interface MaterialVariance {
+  inventoryItemId: number;
+  itemCode: string;
+  itemName: string;
+  itemRole: InventoryItemType;
+  plannedQty: number;
+  issuedQty: number;
+  actualConsumedQty: number;
+  damagedQty: number;
+  returnedQty: number;
+  unitCode: string;
+  varianceQty: number;
+  variancePct: number;
+  varianceStatus: VarianceStatus;
+  remarks?: string;
+}
+
+export interface ProductionVariance {
+  productionRunId: number;
+  runNumber: string;
+  productName: string;
+  packLabel?: string;
+  status: ProductionRunStatus;
+  tolerancePct: number;
+  expectedOutputQty: number;
+  actualGoodOutput?: number;
+  rejectedOutputQty: number;
+  outputUnitCode: string;
+  outputShortfallQty: number;
+  yieldVariancePct?: number;
+  yieldStatus: VarianceStatus;
+  yieldAlert: boolean;
+  consumptionAlert: boolean;
+  materials: MaterialVariance[];
 }
 
 export interface ProductionExpense {
@@ -387,10 +478,15 @@ export interface ProductionRun {
   packSizeId?: number;
   packLabel?: string;
   bomId: number;
+  bomCode: string;
   bomVersion: number;
   batchSize: number;
   productionDate: string;
+  plannedStartAt?: string;
+  startedAt?: string;
+  completedAt?: string;
   expectedOutputQty: number;
+  expectedOutputUnitCode: string;
   actualGoodOutput?: number;
   damagedOutputQty: number;
   rawMaterialWastageQty: number;
@@ -399,10 +495,16 @@ export interface ProductionRun {
   yieldVariancePct?: number;
   yieldAlert: boolean;
   consumptionAlert: boolean;
-  status: 'CREATED' | 'MATERIALS_ISSUED' | 'POSTED';
+  actualsRecorded: boolean;
+  status: ProductionRunStatus;
+  supervisorId: number;
   supervisorName: string;
+  postedAt?: string;
+  createdAt?: string;
+  updatedAt?: string;
   notes?: string;
   materialIssues: MaterialIssue[];
+  outputs?: ProductionOutputSnapshot[];
   expenses: ProductionExpense[];
   costing?: CostingRecord;
 }

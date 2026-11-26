@@ -43,40 +43,42 @@ Units are defined in `units_of_measure` across three non-interchangeable categor
 
 ---
 
-## 2. Production Run State Machine & Workflow
+## 2. Phase 7 Production Run State Machine & Workflow
 
 ```mermaid
 stateDiagram-v2
-    [*] --> CREATED: Create Production Run (scale BOM by batchSize)
-    CREATED --> MATERIALS_ISSUED: Issue Raw Materials (deduct RAW_MATERIAL stock)
-    MATERIALS_ISSUED --> POSTED: Record Output & Packaging (deduct PACKAGING, add FINISHED_GOOD)
+    [*] --> DRAFT: Create Run (BOM Snapshot)
+    [*] --> PLANNED: Create Planned Run (BOM Snapshot)
+    DRAFT --> IN_PROGRESS: Start & Issue Materials (Lock + Stock Check)
+    PLANNED --> IN_PROGRESS: Start & Issue Materials (Lock + Stock Check)
+    IN_PROGRESS --> COMPLETED: Record Actuals & Output -> Complete (Atomic Settlement)
+    DRAFT --> CANCELLED: Cancel
+    PLANNED --> CANCELLED: Cancel
+    IN_PROGRESS --> CANCELLED: Cancel (Reverse Issued Stock)
 ```
 
-1. **Create Run (`createRun`):** Scales BOM expected output and each BOM item's `planned_qty` proportionally:
-   $$\text{Planned Qty} = \frac{\text{Standard Qty} \times \text{Run Batch Size}}{\text{BOM Batch Size}}$$
-   Displays live `availableStock` from `stock_balances` alongside each planned material.
-2. **Issue Raw Materials (`issueMaterials`):** Floor supervisor enters actual issued quantities. `ProductionService` converts units, deducts raw materials via `InventoryService.consumeStock` (`PRODUCTION_ISSUE`), captures `unit_cost` & `total_cost`, and prevents duplicate confirmation per line (`mi.isConfirmed()`).
-3. **Record Output & Post (`recordOutputAndPost`):**
-   - Guards against unissued raw materials and duplicate posting (`status == POSTED`).
-   - **BOM-Driven Packaging Consumption (zero hard-coded item names):** Evaluates each packaging item in `bom_items` via explicit `packagingUsages` overrides or `BomItem.packagingRule` (`UNIT_PACK`, `OUTER_CARTON`, `BOM_PROPORTIONAL`) and `standardQty / expectedOutputQty` ratios.
-   - Deducts consumed packaging (`PACKAGING_CONSUMPTION`) and damaged packaging (`PACKAGING_WASTAGE`) separately without double-deducting damaged packaging from `goodOutputQty`.
-   - Adds `actualGoodOutput` to the target pack size's `FINISHED_GOOD` stock (`PRODUCTION_OUTPUT`), saves a `ProductionOutput` snapshot, triggers `CostingService.calculateOrUpdateForRun`, and logs `AuditService`.
-4. **Add Expenses (`addExpense`):** Records `LABOUR`, `GAS_POWER`, and `OTHER` expenses and recalculates `CostingRecord` immediately if the run is already `POSTED`.
+*(Legacy endpoints `/api/production-runs/**` transitioning `CREATED → MATERIALS_ISSUED → POSTED` remain preserved for existing workflows alongside `/api/production/**`.)*
+
+1. **Create Run (`POST /api/production`):** Selects active `FINISHED_GOOD` product, optional `packSize`, active BOM version, planned output quantity (or batch size), date, and supervisor. Captures an immutable snapshot (`bom_version_number`, `expected_output_unit_code`, `material_name_snapshot`, `planned_qty`, `planned_base_qty`) on `production_runs` & `material_issues` so subsequent BOM changes never alter historical runs.
+2. **Inventory Availability Check (`GET /api/production/{id}/availability`):** Compares normalized required base quantities against `stock_balances` per inventory item (pack-size isolated) and reports exact shortages before production start.
+3. **Start & Material Issue (`POST /api/production/{id}/start`):** Locks `ProductionRun` (`PESSIMISTIC_WRITE`), sorts materials by `inventoryItemId` ascending to lock `StockBalance` deterministically without deadlocks, re-verifies sufficient stock, deducts planned quantities transactionally via `InventoryService.consumeStock` (`PRODUCTION_ISSUE` / `PACKAGING_CONSUMPTION`), prevents duplicate starts, and rolls back completely if any single material is short.
+4. **Record Actual Consumption (`PUT /api/production/{id}/materials/actual`):** Differentiates planned, issued, actual consumed, damaged/wasted, and returned unused quantities per material; rejects negative values, `returnedQty > issuedQty`, unreconciled discrepancies, and post-completion edits. Preserves damaged packaging breakdown without double-decrementing stock.
+5. **Record Output (`PUT /api/production/{id}/output`):** Records `goodOutputQty` and `rejectedOutputQty` separately in product/pack units; rejected output is tracked for yield analysis and **never** added to sellable finished-goods stock.
+6. **Complete Production (`POST /api/production/{id}/complete`):** Atomically settles extra material consumption (`PRODUCTION_ISSUE` / `PACKAGING_CONSUMPTION`), returns unused issued stock (`PRODUCTION_RETURN`), receives good output into target pack-size `FINISHED_GOOD` stock (`PRODUCTION_OUTPUT`, preserving weighted-average material valuation snapshots without Phase 10 costing/overhead calculations), computes final variance (`ProductionVarianceService`), prevents duplicate completion, and emits audit events (`PRODUCTION_CREATED`, `PRODUCTION_UPDATED`, `PRODUCTION_STARTED`, `PRODUCTION_MATERIAL_ISSUED`, `PRODUCTION_ACTUALS_RECORDED`, `PRODUCTION_OUTPUT_RECORDED`, `PRODUCTION_COMPLETED`, `PRODUCTION_CANCELLED`).
 
 ---
 
-## 3. Variance Calculations & Tolerance Rules
-Configurable tolerance (`app.factory.variance-tolerance-pct`, default **`3.00%`**):
+## 3. Production Variance Calculations & Tolerance Rules (`ProductionVarianceService`)
+Configurable tolerance (`app.factory.variance-tolerance-pct`, default **`3.00%`**; never hardcoded across services):
 
-### Consumption Variance
-$$\text{Variance Qty} = \text{Issued Qty} - \text{Planned Qty}$$
-$$\text{Consumption Variance \%} = \frac{\text{Issued Qty} - \text{Planned Qty}}{\text{Planned Qty}} \times 100$$
-- **Raw Materials (`RAW_MATERIAL`):** Flagged (`variance_flagged = true`) whenever $|\text{Variance \%}| > 3.00\%$ (catches both over-consumption and under-issue).
-- **Packaging Materials (`PACKAGING_MATERIAL`):** Flagged when $\text{Variance \%} > 3.00\%$ (excess packaging wastage). Under-use of cartons/pouches caused by lower good output (e.g., 9 cartons used for 188 packets instead of 10 for 200 packets) is already captured by Yield Variance rather than triggering a false consumption alert.
-
-### Yield Variance
+### Output Yield Variance
 $$\text{Yield Variance \%} = \frac{\text{Actual Good Output} - \text{Expected Output}}{\text{Expected Output}} \times 100$$
-- Flagged (`yield_alert = true`) whenever $|\text{Yield Variance \%}| > 3.00\%$.
+- Example benchmark: `(188 - 200) / 200 × 100 = -6.00%` (`shortfall = 12`, `ABOVE_TOLERANCE`).
+
+### Material Consumption Variance
+$$\text{Material Variance \%} = \frac{\text{Actual Consumption} - \text{Planned Consumption}}{\text{Planned Consumption}} \times 100$$
+- Example benchmark: Flour `0%` (`WITHIN_TOLERANCE`), Oil `+5.00%` (`ABOVE_TOLERANCE`), Spice `0%` (`WITHIN_TOLERANCE`), Pouches `194 vs 200` = `-3.00%` (`WITHIN_TOLERANCE`), Cartons `9 vs 10` = `-10.00%` (`ABOVE_TOLERANCE`).
+- Statuses: `WITHIN_TOLERANCE` (`|var%| <= tolerance`), `ABOVE_TOLERANCE` (`|var%| > tolerance`), `NOT_APPLICABLE`.
 
 ---
 
