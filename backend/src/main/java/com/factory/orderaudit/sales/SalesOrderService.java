@@ -10,6 +10,8 @@ import com.factory.orderaudit.exception.ResourceNotFoundException;
 import com.factory.orderaudit.inventory.InventoryService;
 import com.factory.orderaudit.pricing.PricingService;
 import com.factory.orderaudit.product.Product;
+import com.factory.orderaudit.product.ProductPackSize;
+import com.factory.orderaudit.product.ProductPackSizeRepository;
 import com.factory.orderaudit.product.ProductRepository;
 import com.factory.orderaudit.product.UnitConversionService;
 import com.factory.orderaudit.user.RoleName;
@@ -36,6 +38,7 @@ public class SalesOrderService {
     private final SalesOrderRepository orderRepository;
     private final CustomerRepository customerRepository;
     private final ProductRepository productRepository;
+    private final ProductPackSizeRepository packSizeRepository;
     private final PricingService pricingService;
     private final UnitConversionService unitConversionService;
     private final InventoryService inventoryService;
@@ -55,6 +58,13 @@ public class SalesOrderService {
         User currentUser = userService.getCurrentUser();
         Customer customer = customerRepository.findById(req.customerId())
                 .orElseThrow(() -> new ResourceNotFoundException("Customer not found: " + req.customerId()));
+
+        boolean isSalesmanOnly = currentUser.getRoles().stream().allMatch(r -> r.getName() == RoleName.SALESMAN);
+        if (isSalesmanOnly && (customer.getAssignedSalesman() == null
+                || !customer.getAssignedSalesman().getId().equals(currentUser.getId()))) {
+            throw new org.springframework.security.access.AccessDeniedException(
+                    "Salesman can only create orders for assigned customers");
+        }
 
         LocalDate orderDate = req.orderDate() != null ? req.orderDate() : LocalDate.now();
 
@@ -178,16 +188,31 @@ public class SalesOrderService {
             Product product = productRepository.findById(itemReq.productId())
                     .orElseThrow(() -> new ResourceNotFoundException("Product not found: " + itemReq.productId()));
 
+            ProductPackSize packSize = null;
+            if (itemReq.packSizeId() != null) {
+                packSize = packSizeRepository.findById(itemReq.packSizeId())
+                        .orElseThrow(() -> new ResourceNotFoundException("Pack size not found: " + itemReq.packSizeId()));
+                if (!packSize.getProduct().getId().equals(product.getId())) {
+                    throw new BusinessException("Pack size does not belong to product " + product.getName());
+                }
+            }
+
             String requestedUnit = (itemReq.unitCode() != null && !itemReq.unitCode().isBlank())
                     ? itemReq.unitCode().trim().toLowerCase()
                     : product.getUnitCode();
 
+            int cartonsFactor = packSize != null ? packSize.getPacketsPerCarton() : product.getPacketsPerCarton();
             BigDecimal qtyInProductUnit = unitConversionService.convert(
-                    itemReq.quantity(), requestedUnit, product.getUnitCode(), product.getPacketsPerCarton());
+                    itemReq.quantity(), requestedUnit, product.getUnitCode(), cartonsFactor);
 
-            BigDecimal unitPrice = (allowPriceOverride && itemReq.unitPriceOverride() != null)
-                    ? itemReq.unitPriceOverride().setScale(2, RoundingMode.HALF_UP)
-                    : pricingService.resolveUnitPrice(customerId, product.getId(), orderDate);
+            BigDecimal unitPrice;
+            if (allowPriceOverride && itemReq.unitPriceOverride() != null) {
+                unitPrice = itemReq.unitPriceOverride().setScale(2, RoundingMode.HALF_UP);
+            } else if (packSize != null && packSize.getSellingPrice().compareTo(product.getBaseSellingPrice()) != 0) {
+                unitPrice = packSize.getSellingPrice().setScale(2, RoundingMode.HALF_UP);
+            } else {
+                unitPrice = pricingService.resolveUnitPrice(customerId, product.getId(), orderDate);
+            }
 
             BigDecimal lineSubtotal = qtyInProductUnit.multiply(unitPrice).setScale(2, RoundingMode.HALF_UP);
             BigDecimal lineTax = lineSubtotal.multiply(product.getGstRate())
@@ -196,6 +221,8 @@ public class SalesOrderService {
             SalesOrderItem soi = new SalesOrderItem();
             soi.setSalesOrder(order);
             soi.setProduct(product);
+            soi.setPackSize(packSize);
+            soi.setPackLabel(packSize != null ? packSize.getPackLabel() : null);
             soi.setQuantity(qtyInProductUnit);
             soi.setUnitCode(product.getUnitCode());
             soi.setUnitPrice(unitPrice);
@@ -214,13 +241,16 @@ public class SalesOrderService {
     private List<StockCheckDto> computeStockChecks(SalesOrder order) {
         List<StockCheckDto> checks = new ArrayList<>();
         for (SalesOrderItem item : order.getItems()) {
-            BigDecimal available = inventoryService.getAvailableStockForProduct(item.getProduct().getId());
+            Long packSizeId = item.getPackSize() != null ? item.getPackSize().getId() : null;
+            BigDecimal available = inventoryService.getAvailableStockForPackSize(item.getProduct().getId(), packSizeId);
             BigDecimal requested = item.getQuantity();
             boolean sufficient = available.compareTo(requested) >= 0;
             BigDecimal shortage = sufficient ? BigDecimal.ZERO : requested.subtract(available);
+            String label = item.getProduct().getName() + (item.getPackLabel() != null ? " (" + item.getPackLabel() + ")" : "");
             checks.add(new StockCheckDto(
                     item.getProduct().getId(),
-                    item.getProduct().getName(),
+                    packSizeId,
+                    label,
                     requested,
                     available,
                     shortage,

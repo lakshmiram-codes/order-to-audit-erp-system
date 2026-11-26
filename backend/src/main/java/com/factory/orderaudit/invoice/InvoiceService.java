@@ -34,6 +34,7 @@ import static com.factory.orderaudit.invoice.InvoiceDtos.*;
 public class InvoiceService {
 
     private final InvoiceRepository invoiceRepository;
+    private final InvoiceSequenceService invoiceSequenceService;
     private final CreditNoteRepository creditNoteRepository;
     private final DispatchRepository dispatchRepository;
     private final SalesOrderRepository salesOrderRepository;
@@ -62,7 +63,7 @@ public class InvoiceService {
 
         LocalDate invDate = req.invoiceDate() != null ? req.invoiceDate() : LocalDate.now();
         String fy = resolveFinancialYear(invDate);
-        long seq = invoiceRepository.countByFinancialYear(fy) + 1;
+        long seq = invoiceSequenceService.nextSequence(fy);
         String invoiceNumber = String.format("INV/%s/%04d", fy, seq);
 
         Customer customer = order.getCustomer();
@@ -109,8 +110,13 @@ public class InvoiceService {
             InvoiceItem ii = new InvoiceItem();
             ii.setInvoice(invoice);
             ii.setProduct(soi.getProduct());
+            ii.setPackSize(soi.getPackSize());
             ii.setHsnCode(soi.getProduct().getHsnCode());
-            ii.setDescription(soi.getProduct().getName());
+            String desc = soi.getProduct().getName();
+            if (soi.getPackLabel() != null && !desc.contains(soi.getPackLabel())) {
+                desc = desc + " (" + soi.getPackLabel() + ")";
+            }
+            ii.setDescription(desc);
             ii.setQuantity(soi.getQuantity());
             ii.setUnitCode(soi.getUnitCode());
             ii.setUnitPrice(soi.getUnitPrice());
@@ -176,7 +182,8 @@ public class InvoiceService {
         Dispatch savedDispatch = dispatchRepository.save(dispatch);
 
         for (InvoiceItem item : invoice.getItems()) {
-            InventoryItem fgItem = inventoryItemRepository.findByProductId(item.getProduct().getId())
+            Long packSizeId = item.getPackSize() != null ? item.getPackSize().getId() : null;
+            InventoryItem fgItem = inventoryItemRepository.resolveFinishedGoodItem(item.getProduct().getId(), packSizeId)
                     .orElseThrow(() -> new ResourceNotFoundException(
                             "Finished goods inventory item missing for product: " + item.getProduct().getName()));
             inventoryService.consumeStock(
@@ -238,7 +245,10 @@ public class InvoiceService {
 
     @Transactional(readOnly = true)
     public List<InvoiceDto> list(Long customerId, LocalDate fromDate, LocalDate toDate) {
+        User currentUser = userService.getCurrentUser();
+        boolean isSalesmanOnly = isSalesmanOnly(currentUser);
         return invoiceRepository.search(customerId, fromDate, toDate).stream()
+                .filter(inv -> !isSalesmanOnly || canSalesmanAccessInvoice(currentUser, inv))
                 .map(this::toDto)
                 .toList();
     }
@@ -247,6 +257,7 @@ public class InvoiceService {
     public InvoiceDto get(Long id) {
         Invoice inv = invoiceRepository.findDetailedById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Invoice not found: " + id));
+        verifyInvoiceAccess(inv);
         return toDto(inv);
     }
 
@@ -254,7 +265,28 @@ public class InvoiceService {
     public byte[] generatePdf(Long id) {
         Invoice inv = invoiceRepository.findDetailedById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Invoice not found: " + id));
+        verifyInvoiceAccess(inv);
         return invoicePdfService.generateInvoicePdf(inv);
+    }
+
+    private boolean isSalesmanOnly(User user) {
+        return user.getRoles().stream()
+                .allMatch(r -> r.getName() == com.factory.orderaudit.user.RoleName.SALESMAN);
+    }
+
+    private boolean canSalesmanAccessInvoice(User salesman, Invoice inv) {
+        boolean ownsOrder = inv.getSalesOrder().getSalesman().getId().equals(salesman.getId());
+        boolean assignedCustomer = inv.getCustomer().getAssignedSalesman() != null
+                && inv.getCustomer().getAssignedSalesman().getId().equals(salesman.getId());
+        return ownsOrder || assignedCustomer;
+    }
+
+    private void verifyInvoiceAccess(Invoice inv) {
+        User currentUser = userService.getCurrentUser();
+        if (isSalesmanOnly(currentUser) && !canSalesmanAccessInvoice(currentUser, inv)) {
+            throw new org.springframework.security.access.AccessDeniedException(
+                    "Access denied: invoice belongs to another salesman or unassigned customer");
+        }
     }
 
     public String resolveFinancialYear(LocalDate date) {

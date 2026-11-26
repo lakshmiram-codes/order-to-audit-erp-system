@@ -43,6 +43,25 @@ public class CustomerService {
                 .orElseThrow(() -> new ResourceNotFoundException("Customer not found: " + id));
     }
 
+    @Transactional(readOnly = true)
+    public Customer getByIdForCurrentUser(Long id) {
+        Customer customer = getById(id);
+        verifyCustomerAccess(customer);
+        return customer;
+    }
+
+    public void verifyCustomerAccess(Customer customer) {
+        User user = userService.getCurrentUser();
+        boolean isSalesmanOnly = user.getRoles().stream().allMatch(r -> r.getName() == RoleName.SALESMAN);
+        if (isSalesmanOnly) {
+            if (customer.getAssignedSalesman() == null
+                    || !customer.getAssignedSalesman().getId().equals(user.getId())) {
+                throw new org.springframework.security.access.AccessDeniedException(
+                        "Access denied: customer is not assigned to current salesman");
+            }
+        }
+    }
+
     @Transactional
     public CustomerDto create(CreateCustomerRequest req) {
         if (customerRepository.findByCode(req.code().trim()).isPresent()) {

@@ -30,7 +30,7 @@ public class CustomerController {
 
     @GetMapping("/{id}")
     public ApiResponse<CustomerDto> getCustomer(@PathVariable Long id) {
-        return ApiResponse.ok(CustomerDto.from(customerService.getById(id)));
+        return ApiResponse.ok(CustomerDto.from(customerService.getByIdForCurrentUser(id)));
     }
 
     @PostMapping
@@ -59,6 +59,7 @@ public class CustomerController {
             @PathVariable Long customerId,
             @PathVariable Long productId
     ) {
+        customerService.getByIdForCurrentUser(customerId);
         BigDecimal price = pricingService.resolveUnitPrice(customerId, productId, LocalDate.now());
         return ApiResponse.ok(Map.of("unitPrice", price));
     }
