@@ -16,6 +16,16 @@ public class AppProperties {
     private Factory factory = new Factory();
     private Seed seed = new Seed();
     private Cors cors = new Cors();
+    private LoginRateLimit loginRateLimit = new LoginRateLimit();
+
+    @Getter
+    @Setter
+    public static class LoginRateLimit {
+        private boolean enabled = true;
+        private int maxAttempts = 5;
+        private long windowSeconds = 300L;
+        private long cooldownSeconds = 60L;
+    }
 
     @Getter
     @Setter

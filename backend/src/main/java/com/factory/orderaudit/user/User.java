@@ -38,6 +38,9 @@ public class User {
     @Column(nullable = false)
     private boolean active = true;
 
+    @Column(name = "token_version", nullable = false)
+    private long tokenVersion = 0L;
+
     @ManyToMany(fetch = FetchType.EAGER)
     @JoinTable(
             name = "user_roles",

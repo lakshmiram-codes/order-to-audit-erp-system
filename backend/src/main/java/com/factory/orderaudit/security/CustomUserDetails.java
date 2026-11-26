@@ -19,6 +19,7 @@ public class CustomUserDetails implements UserDetails {
     private final String email;
     private final String password;
     private final boolean active;
+    private final long tokenVersion;
     private final Set<String> roleNames;
     private final Collection<? extends GrantedAuthority> authorities;
 
@@ -29,6 +30,7 @@ public class CustomUserDetails implements UserDetails {
         this.email = user.getEmail();
         this.password = user.getPasswordHash();
         this.active = user.isActive();
+        this.tokenVersion = user.getTokenVersion();
         this.roleNames = user.getRoles().stream()
                 .map(r -> r.getName().name())
                 .collect(Collectors.toSet());
@@ -44,7 +46,7 @@ public class CustomUserDetails implements UserDetails {
 
     @Override
     public boolean isAccountNonLocked() {
-        return active;
+        return true;
     }
 
     @Override

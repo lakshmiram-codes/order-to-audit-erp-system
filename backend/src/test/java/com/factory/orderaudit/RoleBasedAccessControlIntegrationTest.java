@@ -2,6 +2,7 @@ package com.factory.orderaudit;
 
 import com.factory.orderaudit.customer.CustomerRepository;
 import com.factory.orderaudit.product.ProductRepository;
+import com.factory.orderaudit.user.UserRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -11,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -25,6 +27,9 @@ class RoleBasedAccessControlIntegrationTest extends AbstractIntegrationTest {
 
     @Autowired
     private ProductRepository productRepository;
+
+    @Autowired
+    private UserRepository userRepository;
 
     private String login(String username, String password) throws Exception {
         String body = objectMapper.writeValueAsString(Map.of("username", username, "password", password));
@@ -52,7 +57,7 @@ class RoleBasedAccessControlIntegrationTest extends AbstractIntegrationTest {
         mockMvc.perform(get("/api/inventory/summary")).andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/reports/dashboard")).andExpect(status().isUnauthorized());
 
-        // 2. SALESMAN: own order creation allowed; cannot approve orders or view inventory/BOM/payments/audit
+        // 2. SALESMAN: own order creation & products read allowed; cannot approve orders or view inventory/BOM/payments/audit
         String salesmanOrder = objectMapper.writeValueAsString(Map.of(
                 "customerId", retailerAId,
                 "items", List.of(Map.of("productId", murukkuId, "quantity", 2))
@@ -65,6 +70,8 @@ class RoleBasedAccessControlIntegrationTest extends AbstractIntegrationTest {
                 .andReturn().getResponse().getContentAsString();
         long orderId = objectMapper.readTree(createdOrderJson).path("data").path("id").asLong();
 
+        mockMvc.perform(get("/api/products").header("Authorization", "Bearer " + salesmanToken))
+                .andExpect(status().isOk());
         mockMvc.perform(post("/api/orders/" + orderId + "/approve")
                         .header("Authorization", "Bearer " + salesmanToken))
                 .andExpect(status().isForbidden());
@@ -78,8 +85,12 @@ class RoleBasedAccessControlIntegrationTest extends AbstractIntegrationTest {
                         .header("Authorization", "Bearer " + salesmanToken))
                 .andExpect(status().isForbidden());
 
-        // 3. PRODUCTION_SUPERVISOR: permitted production/BOM/inventory; cannot read customers, approve orders, or read invoices/payments
+        // 3. PRODUCTION_SUPERVISOR: permitted production/BOM/inventory/products/suppliers; cannot read customers, approve orders, or read invoices/payments
         mockMvc.perform(get("/api/boms").header("Authorization", "Bearer " + supervisorToken))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/products").header("Authorization", "Bearer " + supervisorToken))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/suppliers").header("Authorization", "Bearer " + supervisorToken))
                 .andExpect(status().isOk());
         mockMvc.perform(get("/api/inventory/summary").header("Authorization", "Bearer " + supervisorToken))
                 .andExpect(status().isOk());
@@ -94,8 +105,16 @@ class RoleBasedAccessControlIntegrationTest extends AbstractIntegrationTest {
         mockMvc.perform(get("/api/payments").header("Authorization", "Bearer " + supervisorToken))
                 .andExpect(status().isForbidden());
 
-        // 4. ACCOUNTANT_AUDITOR: read-only access to reports, financial registers, audit logs; mutations must return 403
+        // 4. ACCOUNTANT_AUDITOR: read-only access to reports, financial registers, customers, products, suppliers, BOMs, audit logs; mutations return 403
         mockMvc.perform(get("/api/reports/dashboard").header("Authorization", "Bearer " + auditorToken))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/customers").header("Authorization", "Bearer " + auditorToken))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/products").header("Authorization", "Bearer " + auditorToken))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/suppliers").header("Authorization", "Bearer " + auditorToken))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/boms").header("Authorization", "Bearer " + auditorToken))
                 .andExpect(status().isOk());
         mockMvc.perform(get("/api/invoices").header("Authorization", "Bearer " + auditorToken))
                 .andExpect(status().isOk());
@@ -124,8 +143,12 @@ class RoleBasedAccessControlIntegrationTest extends AbstractIntegrationTest {
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk());
 
-        // 6. OWNER: can read dashboards, reports, audit logs, users; transactional mutations restricted to operational roles
+        // 6. OWNER: can read dashboards, reports, customers, products, suppliers, BOMs, audit logs, users; transactional mutations restricted
         mockMvc.perform(get("/api/reports/dashboard").header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/suppliers").header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/boms").header("Authorization", "Bearer " + ownerToken))
                 .andExpect(status().isOk());
         mockMvc.perform(get("/api/audit-logs").header("Authorization", "Bearer " + ownerToken))
                 .andExpect(status().isOk());
@@ -139,11 +162,36 @@ class RoleBasedAccessControlIntegrationTest extends AbstractIntegrationTest {
     }
 
     @Test
-    void userManagementAndPrivilegeEscalationPrevention() throws Exception {
+    void userManagementJwtInvalidationAndSelfResetProtection() throws Exception {
         String adminToken = login("admin", "Password@123");
         String ownerToken = login("owner", "Password@123");
         String auditorToken = login("auditor", "Password@123");
         String suffix = UUID.randomUUID().toString().substring(0, 6);
+
+        long adminId = userRepository.findByUsername("admin").orElseThrow().getId();
+        long ownerId = userRepository.findByUsername("owner").orElseThrow().getId();
+
+        // Both ADMIN and OWNER are blocked from using admin reset on their own account
+        mockMvc.perform(post("/api/users/" + adminId + "/reset-password")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"newPassword\":\"BypassAttempt@123\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message", containsString("/api/auth/change-password")));
+
+        mockMvc.perform(post("/api/users/" + ownerId + "/reset-password")
+                        .header("Authorization", "Bearer " + ownerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"newPassword\":\"BypassAttempt@123\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message", containsString("/api/auth/change-password")));
+
+        // ADMIN cannot reset an OWNER's password (403)
+        mockMvc.perform(post("/api/users/" + ownerId + "/reset-password")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"newPassword\":\"TakeoverAttempt@123\"}"))
+                .andExpect(status().isForbidden());
 
         // Non-admin/non-owner cannot create users (403)
         String newUserPayload = objectMapper.writeValueAsString(Map.of(
@@ -185,19 +233,44 @@ class RoleBasedAccessControlIntegrationTest extends AbstractIntegrationTest {
                 .andReturn().getResponse().getContentAsString();
         long createdUserId = objectMapper.readTree(createdJson).path("data").path("id").asLong();
 
-        // Newly created user can log in immediately
-        String newStaffToken = login("staff_" + suffix, "StrongPass@123");
+        // Newly created user logs in -> receives token v0
+        String tokenBeforePasswordChange = login("staff_" + suffix, "StrongPass@123");
+        mockMvc.perform(get("/api/auth/me").header("Authorization", "Bearer " + tokenBeforePasswordChange))
+                .andExpect(status().isOk());
 
-        // User can change their own password cleanly
+        // User changes own password -> old token v0 MUST be immediately rejected (401); adminToken remains unaffected
         mockMvc.perform(post("/api/auth/change-password")
-                        .header("Authorization", "Bearer " + newStaffToken)
+                        .header("Authorization", "Bearer " + tokenBeforePasswordChange)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"currentPassword\":\"StrongPass@123\",\"newPassword\":\"RotatedPass@456\"}"))
                 .andExpect(status().isOk());
 
-        login("staff_" + suffix, "RotatedPass@456");
+        mockMvc.perform(get("/api/auth/me").header("Authorization", "Bearer " + tokenBeforePasswordChange))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/auth/me").header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk());
 
-        // ADMIN cannot elevate the user to OWNER (403), whereas OWNER can update roles to PRODUCTION_SUPERVISOR
+        // Fresh login after password change succeeds and yields token v1
+        String tokenAfterPasswordChange = login("staff_" + suffix, "RotatedPass@456");
+        mockMvc.perform(get("/api/auth/me").header("Authorization", "Bearer " + tokenAfterPasswordChange))
+                .andExpect(status().isOk());
+
+        // ADMIN resets target user's password -> token v1 MUST be immediately rejected (401); adminToken still works
+        mockMvc.perform(post("/api/users/" + createdUserId + "/reset-password")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"newPassword\":\"AdminReset@789\"}"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/auth/me").header("Authorization", "Bearer " + tokenAfterPasswordChange))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/auth/me").header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk());
+
+        // Fresh login with admin-reset password works
+        login("staff_" + suffix, "AdminReset@789");
+
+        // ADMIN cannot elevate user to OWNER (403), whereas OWNER can update roles
         mockMvc.perform(put("/api/users/" + createdUserId + "/roles")
                         .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -211,7 +284,7 @@ class RoleBasedAccessControlIntegrationTest extends AbstractIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.roles[0]").value("PRODUCTION_SUPERVISOR"));
 
-        // ADMIN deactivates the created user -> login immediately blocked (403)
+        // ADMIN deactivates the created user -> login returns generic 401
         mockMvc.perform(patch("/api/users/" + createdUserId + "/status?active=false")
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
@@ -219,7 +292,8 @@ class RoleBasedAccessControlIntegrationTest extends AbstractIntegrationTest {
 
         mockMvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"username\":\"staff_" + suffix + "\",\"password\":\"RotatedPass@456\"}"))
-                .andExpect(status().isForbidden());
+                        .content("{\"username\":\"staff_" + suffix + "\",\"password\":\"AdminReset@789\"}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.message").value("Invalid username or password"));
     }
 }

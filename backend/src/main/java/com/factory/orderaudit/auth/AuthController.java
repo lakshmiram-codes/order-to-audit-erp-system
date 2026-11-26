@@ -2,8 +2,11 @@ package com.factory.orderaudit.auth;
 
 import com.factory.orderaudit.audit.AuditService;
 import com.factory.orderaudit.common.ApiResponse;
+import com.factory.orderaudit.config.AppProperties;
+import com.factory.orderaudit.exception.RateLimitExceededException;
 import com.factory.orderaudit.security.CustomUserDetails;
 import com.factory.orderaudit.security.JwtService;
+import com.factory.orderaudit.security.LoginRateLimiterService;
 import com.factory.orderaudit.user.User;
 import com.factory.orderaudit.user.UserDto;
 import com.factory.orderaudit.user.UserService;
@@ -11,8 +14,11 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
@@ -33,12 +39,27 @@ public class AuthController {
     private final JwtService jwtService;
     private final UserService userService;
     private final AuditService auditService;
+    private final LoginRateLimiterService rateLimiterService;
+    private final AppProperties appProperties;
+    private final Environment environment;
 
     @GetMapping("/health")
     @SecurityRequirements
     @Operation(summary = "Service health check")
     public ApiResponse<Map<String, String>> health() {
         return ApiResponse.ok(Map.of("status", "UP", "service", "order-to-audit-backend"));
+    }
+
+    @GetMapping("/auth/client-config")
+    @SecurityRequirements
+    @Operation(
+            summary = "Get non-sensitive UI authentication capabilities",
+            description = "Indicates whether development/demo quick-fill buttons may be shown. Returns only a boolean flag; never exposes credentials or secrets."
+    )
+    public ApiResponse<Map<String, Boolean>> clientConfig() {
+        boolean demoEnabled = appProperties.getSeed().isDemoUsers()
+                && environment.acceptsProfiles(Profiles.of("dev", "demo", "test"));
+        return ApiResponse.ok(Map.of("demoLoginEnabled", demoEnabled));
     }
 
     @PostMapping("/auth/login")
@@ -50,16 +71,29 @@ public class AuthController {
     @ApiResponses({
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "Authenticated; signed JWT returned"),
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "400", description = "Missing username/email or password"),
-            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = "Invalid username/email or password"),
-            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "403", description = "Account is inactive or disabled")
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "401", description = "Invalid username or password"),
+            @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "429", description = "Too many failed login attempts")
     })
-    public ApiResponse<AuthResponse> login(@Valid @RequestBody LoginRequest request) {
+    public ApiResponse<AuthResponse> login(@Valid @RequestBody LoginRequest request, HttpServletRequest httpRequest) {
         String identifier = request.username().trim();
+        String clientIp = httpRequest.getRemoteAddr();
+        try {
+            rateLimiterService.checkAllowed(clientIp, identifier);
+        } catch (RateLimitExceededException ex) {
+            auditService.logSecurityEvent(
+                    "LOGIN_THROTTLED",
+                    0L,
+                    identifier,
+                    "Temporarily throttled repeated login failures from IP " + clientIp
+            );
+            throw ex;
+        }
         try {
             Authentication authentication = authenticationManager.authenticate(
                     new UsernamePasswordAuthenticationToken(identifier, request.password())
             );
             CustomUserDetails userDetails = (CustomUserDetails) authentication.getPrincipal();
+            rateLimiterService.recordSuccess(clientIp, identifier);
             String token = jwtService.generateToken(userDetails);
             AuthResponse response = new AuthResponse(
                     token,
@@ -78,6 +112,7 @@ public class AuthController {
             );
             return ApiResponse.ok("Login successful", response);
         } catch (AuthenticationException ex) {
+            rateLimiterService.recordFailure(clientIp, identifier);
             auditService.logSecurityEvent(
                     "LOGIN_FAILED",
                     0L,

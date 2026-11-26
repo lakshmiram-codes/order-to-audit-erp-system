@@ -160,12 +160,60 @@ class AuthControllerIntegrationTest extends AbstractIntegrationTest {
                         .header("Authorization", "Bearer " + token))
                 .andExpect(status().isUnauthorized());
 
-        // Inactive login must fail clearly (403)
+        // Inactive login must return identical generic 401 message (no account-status leak)
         mockMvc.perform(post("/api/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"username\":\"" + uname + "\",\"password\":\"Password@123\"}"))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.success").value(false));
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.message").value("Invalid username or password"));
+
+        // Internal audit log still records the underlying DisabledException safely
+        List<AuditLog> failedLogs = auditLogRepository
+                .search("AUTH", uname, org.springframework.data.domain.PageRequest.of(0, 10))
+                .getContent();
+        assertTrue(failedLogs.stream().anyMatch(l ->
+                "LOGIN_FAILED".equals(l.getAction())
+                        && l.getDetails() != null
+                        && l.getDetails().contains("DisabledException")));
+    }
+
+    @Test
+    void loginRateLimitingThrottlesRepeatedFailuresWithoutPermanentLockout() throws Exception {
+        String targetUser = "throttle_probe_" + UUID.randomUUID().toString().substring(0, 8);
+        Role salesmanRole = roleRepository.findByName(RoleName.SALESMAN).orElseThrow();
+        User u = new User();
+        u.setUsername(targetUser);
+        u.setFullName("Throttle Probe User");
+        u.setEmail(targetUser + "@cauverysnacks.in");
+        u.setPasswordHash(passwordEncoder.encode("Password@123"));
+        u.setActive(true);
+        u.setRoles(Set.of(salesmanRole));
+        userRepository.save(u);
+
+        String wrongPayload = "{\"username\":\"" + targetUser + "\",\"password\":\"WrongPassword\"}";
+        for (int i = 0; i < 5; i++) {
+            mockMvc.perform(post("/api/auth/login")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(wrongPayload))
+                    .andExpect(status().isUnauthorized());
+        }
+
+        // 6th attempt must trigger temporary 429 cooldown with Retry-After header
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(wrongPayload))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header().exists("Retry-After"));
+
+        // Other accounts (and public client-config) remain completely unaffected
+        mockMvc.perform(get("/api/auth/client-config"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.demoLoginEnabled").value(true));
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"admin\",\"password\":\"Password@123\"}"))
+                .andExpect(status().isOk());
     }
 
     @Test

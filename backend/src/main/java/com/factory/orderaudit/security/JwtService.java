@@ -39,6 +39,7 @@ public class JwtService {
         return Jwts.builder()
                 .subject(userDetails.getUsername())
                 .claim("userId", userDetails.getId())
+                .claim("tokenVersion", userDetails.getTokenVersion())
                 .claim("roles", List.of(userDetails.getRoleNames().toArray(String[]::new)))
                 .issuedAt(now)
                 .expiration(expiry)
@@ -54,8 +55,12 @@ public class JwtService {
         Claims claims = parseClaims(token);
         String username = claims.getSubject();
         Date expiration = claims.getExpiration();
+        Number tokenVersionClaim = claims.get("tokenVersion", Number.class);
+        boolean versionMatches = !(userDetails instanceof CustomUserDetails cud)
+                || (tokenVersionClaim != null && tokenVersionClaim.longValue() == cud.getTokenVersion());
         return username != null
                 && username.equals(userDetails.getUsername())
+                && versionMatches
                 && userDetails.isEnabled()
                 && userDetails.isAccountNonLocked()
                 && userDetails.isAccountNonExpired()

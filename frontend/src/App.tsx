@@ -89,7 +89,7 @@ export default function App() {
             <Route
               path="bom"
               element={
-                <ProtectedRoute allowedRoles={['PRODUCTION_SUPERVISOR', 'ADMIN', 'OWNER']}>
+                <ProtectedRoute allowedRoles={['ADMIN', 'PRODUCTION_SUPERVISOR', 'ACCOUNTANT_AUDITOR', 'OWNER']}>
                   <BomPage />
                 </ProtectedRoute>
               }
@@ -113,7 +113,7 @@ export default function App() {
             <Route
               path="customers"
               element={
-                <ProtectedRoute allowedRoles={['ADMIN', 'SALESMAN', 'OWNER']}>
+                <ProtectedRoute allowedRoles={['SALESMAN', 'ADMIN', 'OWNER', 'ACCOUNTANT_AUDITOR']}>
                   <CustomersPage />
                 </ProtectedRoute>
               }
@@ -121,7 +121,7 @@ export default function App() {
             <Route
               path="products"
               element={
-                <ProtectedRoute allowedRoles={['ADMIN', 'SALESMAN', 'OWNER']}>
+                <ProtectedRoute allowedRoles={['SALESMAN', 'ADMIN', 'PRODUCTION_SUPERVISOR', 'ACCOUNTANT_AUDITOR', 'OWNER']}>
                   <ProductsPage />
                 </ProtectedRoute>
               }
@@ -129,7 +129,7 @@ export default function App() {
             <Route
               path="suppliers"
               element={
-                <ProtectedRoute allowedRoles={['ADMIN', 'PRODUCTION_SUPERVISOR']}>
+                <ProtectedRoute allowedRoles={['ADMIN', 'PRODUCTION_SUPERVISOR', 'ACCOUNTANT_AUDITOR', 'OWNER']}>
                   <SuppliersPage />
                 </ProtectedRoute>
               }

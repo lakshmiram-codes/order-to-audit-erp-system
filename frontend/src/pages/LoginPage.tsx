@@ -1,11 +1,12 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Location, useLocation, useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Eye, EyeOff, Factory, Lock, User as UserIcon } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
-import { extractErrorMessage } from '../api/client';
+import { api, extractErrorMessage } from '../api/client';
+import { ApiResponse } from '../types';
 import { AlertBanner } from '../components/ui';
 
 const loginSchema = z.object({
@@ -15,14 +16,16 @@ const loginSchema = z.object({
 
 type LoginForm = z.infer<typeof loginSchema>;
 
-const DEMO_ACCOUNTS = [
-  { label: 'Salesman A (Mobile)', username: 'salesman_a', role: 'SALESMAN' },
-  { label: 'Salesman B (Mobile)', username: 'salesman_b', role: 'SALESMAN' },
-  { label: 'Factory Admin', username: 'admin', role: 'ADMIN' },
-  { label: 'Production Supervisor', username: 'supervisor', role: 'PRODUCTION_SUPERVISOR' },
-  { label: 'Accountant / Auditor', username: 'auditor', role: 'ACCOUNTANT_AUDITOR' },
-  { label: 'Owner', username: 'owner', role: 'OWNER' },
-];
+const DEV_DEMO_ACCOUNTS = import.meta.env.DEV
+  ? [
+      { label: 'Salesman A (Mobile)', username: 'salesman_a' },
+      { label: 'Salesman B (Mobile)', username: 'salesman_b' },
+      { label: 'Factory Admin', username: 'admin' },
+      { label: 'Production Supervisor', username: 'supervisor' },
+      { label: 'Accountant / Auditor', username: 'auditor' },
+      { label: 'Owner', username: 'owner' },
+    ]
+  : [];
 
 export default function LoginPage() {
   const { login } = useAuth();
@@ -31,12 +34,33 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [demoLoginEnabled, setDemoLoginEnabled] = useState(false);
 
   const requestedFrom = (location.state as { from?: Location } | null)?.from;
   const requestedPath =
     requestedFrom && requestedFrom.pathname !== '/login' && requestedFrom.pathname !== '/access-denied'
       ? `${requestedFrom.pathname}${requestedFrom.search || ''}`
       : null;
+
+  useEffect(() => {
+    if (!import.meta.env.DEV) {
+      return;
+    }
+    let mounted = true;
+    api
+      .get<ApiResponse<{ demoLoginEnabled: boolean }>>('/auth/client-config')
+      .then((res) => {
+        if (mounted) {
+          setDemoLoginEnabled(Boolean(res.data?.data?.demoLoginEnabled));
+        }
+      })
+      .catch(() => {
+        if (mounted) setDemoLoginEnabled(false);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   const {
     register,
@@ -71,50 +95,69 @@ export default function LoginPage() {
   };
 
   const quickFill = (username: string) => {
+    if (!import.meta.env.DEV) return;
     setValue('username', username);
-    setValue('password', 'Password@123');
+    if (import.meta.env.VITE_DEMO_PASSWORD) {
+      setValue('password', import.meta.env.VITE_DEMO_PASSWORD);
+    }
   };
+
+  const showDemoPanel = import.meta.env.DEV && demoLoginEnabled;
 
   return (
     <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
-      <div className="max-w-4xl w-full grid md:grid-cols-2 bg-white rounded-lg border border-slate-200 shadow-sm overflow-hidden">
-        {/* Left light ERP info & role selector */}
-        <div className="bg-slate-50 border-b md:border-b-0 md:border-r border-slate-200 p-7 flex flex-col justify-between">
-          <div>
-            <div className="flex items-center gap-2 text-blue-700 mb-2">
+      <div
+        className={`w-full bg-white rounded-lg border border-slate-200 shadow-sm overflow-hidden ${
+          showDemoPanel ? 'max-w-4xl grid md:grid-cols-2' : 'max-w-md'
+        }`}
+      >
+        {showDemoPanel && (
+          <div className="bg-slate-50 border-b md:border-b-0 md:border-r border-slate-200 p-7 flex flex-col justify-between">
+            <div>
+              <div className="flex items-center gap-2 text-blue-700 mb-2">
+                <div className="w-7 h-7 rounded-md bg-blue-600 text-white flex items-center justify-center">
+                  <Factory className="w-4 h-4" />
+                </div>
+                <span className="text-xs font-semibold uppercase tracking-wider">Manufacturing ERP</span>
+              </div>
+              <h1 className="text-xl font-bold text-slate-900">Cauvery Snacks Order-to-Audit</h1>
+              <p className="mt-2 text-xs leading-relaxed text-slate-600">
+                Integrated factory management connecting field sales orders, GST billing, dispatch, ledger-based inventory, BOM production, costing, and audit reports.
+              </p>
+            </div>
+
+            <div className="mt-6">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-2.5">
+                Demo Role Accounts (Development Mode)
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {DEV_DEMO_ACCOUNTS.map((acc) => (
+                  <button
+                    key={acc.username}
+                    type="button"
+                    onClick={() => quickFill(acc.username)}
+                    className="text-left p-2.5 rounded-md bg-white hover:bg-blue-50 border border-slate-200 hover:border-blue-300 transition-colors"
+                  >
+                    <div className="text-xs font-semibold text-slate-800">{acc.label}</div>
+                    <div className="text-[11px] text-slate-500 font-mono">{acc.username}</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Right / Main light ERP login form */}
+        <div className="p-7 flex flex-col justify-center bg-white">
+          {!showDemoPanel && (
+            <div className="flex items-center gap-2 text-blue-700 mb-4">
               <div className="w-7 h-7 rounded-md bg-blue-600 text-white flex items-center justify-center">
                 <Factory className="w-4 h-4" />
               </div>
-              <span className="text-xs font-semibold uppercase tracking-wider">Manufacturing ERP</span>
+              <span className="text-xs font-semibold uppercase tracking-wider">Cauvery Snacks ERP</span>
             </div>
-            <h1 className="text-xl font-bold text-slate-900">Cauvery Snacks Order-to-Audit</h1>
-            <p className="mt-2 text-xs leading-relaxed text-slate-600">
-              Integrated factory management connecting field sales orders, GST billing, dispatch, ledger-based inventory, BOM production, costing, and audit reports.
-            </p>
-          </div>
+          )}
 
-          <div className="mt-6">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-2.5">
-              Demo Role Accounts (Dev Profile)
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {DEMO_ACCOUNTS.map((acc) => (
-                <button
-                  key={acc.username}
-                  type="button"
-                  onClick={() => quickFill(acc.username)}
-                  className="text-left p-2.5 rounded-md bg-white hover:bg-blue-50 border border-slate-200 hover:border-blue-300 transition-colors"
-                >
-                  <div className="text-xs font-semibold text-slate-800">{acc.label}</div>
-                  <div className="text-[11px] text-slate-500 font-mono">{acc.username}</div>
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        {/* Right login form */}
-        <div className="p-7 flex flex-col justify-center bg-white">
           <h2 className="text-lg font-bold text-slate-900">Sign in to ERP</h2>
           <p className="text-xs text-slate-500 mt-1 mb-5">Enter your username or email and password to continue.</p>
 

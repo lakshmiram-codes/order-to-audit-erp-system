@@ -115,6 +115,7 @@ public class UserService {
         Set<Role> resolved = resolveAndAuthorizeRoles(actor, req.roles());
 
         target.setRoles(resolved);
+        target.setTokenVersion(target.getTokenVersion() + 1L);
         target.setUpdatedAt(OffsetDateTime.now());
         User saved = userRepository.save(target);
         auditService.log("USER", saved.getId(), "ROLES_UPDATED",
@@ -126,9 +127,14 @@ public class UserService {
     public void resetPassword(Long userId, ResetPasswordRequest req) {
         User actor = getCurrentUser();
         User target = getById(userId);
+        if (actor.getId().equals(target.getId())) {
+            throw new BusinessException(
+                    "Administrators cannot reset their own password via the administrative endpoint. Use POST /api/auth/change-password instead.");
+        }
         enforceOwnerProtection(actor, target);
 
         target.setPasswordHash(passwordEncoder.encode(req.newPassword()));
+        target.setTokenVersion(target.getTokenVersion() + 1L);
         target.setUpdatedAt(OffsetDateTime.now());
         userRepository.save(target);
         auditService.log("USER", target.getId(), "PASSWORD_RESET",
@@ -142,6 +148,7 @@ public class UserService {
             throw new BusinessException("Current password is incorrect");
         }
         current.setPasswordHash(passwordEncoder.encode(req.newPassword()));
+        current.setTokenVersion(current.getTokenVersion() + 1L);
         current.setUpdatedAt(OffsetDateTime.now());
         userRepository.save(current);
         auditService.log("USER", current.getId(), "PASSWORD_CHANGED",
