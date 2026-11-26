@@ -55,7 +55,7 @@ export default function AuditLogsPage() {
 
       {error && <AlertBanner type="error" message={error} />}
 
-      <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+      <div className="bg-white rounded-lg border border-slate-200 shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-xs text-left">
             <thead className="bg-slate-50 text-slate-500 uppercase border-b border-slate-200">

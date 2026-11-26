@@ -55,12 +55,12 @@ export function KpiCard({
   }[accent];
 
   return (
-    <div className={`bg-white rounded-xl border ${accentBorder} p-4 shadow-sm`}>
+    <div className={`bg-white rounded-lg border ${accentBorder} p-4 shadow-sm`}>
       <div className="flex items-center justify-between">
         <span className="text-xs font-medium uppercase tracking-wider text-slate-500">{label}</span>
         {icon && <span className="text-slate-400">{icon}</span>}
       </div>
-      <div className="mt-2 text-2xl font-bold text-slate-900 tabular-nums">{value}</div>
+      <div className="mt-1.5 text-xl font-bold text-slate-900 tabular-nums">{value}</div>
       {subtext && <div className="mt-1 text-xs text-slate-500">{subtext}</div>}
     </div>
   );

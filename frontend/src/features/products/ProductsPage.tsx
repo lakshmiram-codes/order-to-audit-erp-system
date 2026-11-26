@@ -113,7 +113,7 @@ export default function ProductsPage() {
       {success && <AlertBanner type="success" message={success} onDismiss={() => setSuccess(null)} />}
 
       {showForm && (
-        <form onSubmit={handleCreate} className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm grid sm:grid-cols-3 gap-3">
+        <form onSubmit={handleCreate} className="bg-white rounded-lg border border-slate-200 p-5 shadow-sm grid sm:grid-cols-3 gap-3">
           <input value={sku} onChange={(e) => setSku(e.target.value)} placeholder="SKU (e.g. MIX-200G)" required className="px-3 py-2 border border-slate-300 rounded-lg text-sm" />
           <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Product Name" required className="px-3 py-2 border border-slate-300 rounded-lg text-sm" />
           <input value={category} onChange={(e) => setCategory(e.target.value)} placeholder="Category" required className="px-3 py-2 border border-slate-300 rounded-lg text-sm" />
@@ -126,7 +126,7 @@ export default function ProductsPage() {
       )}
 
       {packTargetId && (
-        <form onSubmit={handleAddPackSize} className="bg-blue-50/60 rounded-xl border border-blue-200 p-4 space-y-3">
+        <form onSubmit={handleAddPackSize} className="bg-blue-50/60 rounded-lg border border-blue-200 p-4 space-y-3">
           <div className="text-xs font-bold text-blue-900 uppercase">
             Add New Pack Size for {products.find((p) => p.id === packTargetId)?.name}
           </div>
@@ -134,7 +134,7 @@ export default function ProductsPage() {
             <input value={packLabel} onChange={(e) => setPackLabel(e.target.value)} placeholder="Label (e.g. 500 g)" required className="px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white" />
             <input type="number" step="0.1" value={packGrams} onChange={(e) => setPackGrams(e.target.value)} placeholder="Weight (g)" required className="px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white" />
             <input type="number" step="1" value={packCartons} onChange={(e) => setPackCartons(e.target.value)} placeholder="Pkts/Carton" required className="px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white" />
-            <input type="number" step="0.01" value={packPrice} onChange={(e) => setPackPrice(e.target.value)} placeholder="Selling Price (₹)" required className="px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white" />
+            <input type="number" step="0.01" value={packPrice} onChange={(e) => setPackPrice(e.target.value)} placeholder="Selling Price (â‚¹)" required className="px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white" />
             <div className="flex gap-2">
               <button type="submit" className="flex-1 px-3 py-2 bg-blue-600 text-white rounded-lg text-xs font-semibold">Save Pack</button>
               <button type="button" onClick={() => setPackTargetId(null)} className="px-3 py-2 border border-slate-300 bg-white rounded-lg text-xs">Cancel</button>
@@ -143,7 +143,7 @@ export default function ProductsPage() {
         </form>
       )}
 
-      <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+      <div className="bg-white rounded-lg border border-slate-200 shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-xs text-left">
             <thead className="bg-slate-50 text-slate-500 uppercase border-b border-slate-200">

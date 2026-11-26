@@ -180,7 +180,7 @@ export default function ProductionRunsPage() {
       {success && <AlertBanner type="success" message={success} onDismiss={() => setSuccess(null)} />}
 
       {canEdit && (
-        <form onSubmit={handleCreateRun} className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-3">
+        <form onSubmit={handleCreateRun} className="bg-white rounded-lg border border-slate-200 p-5 shadow-sm space-y-3">
           <div className="font-semibold text-sm text-slate-900 flex items-center gap-2">
             <Plus className="w-4 h-4 text-blue-600" /> Start New Production Run
           </div>
@@ -233,7 +233,7 @@ export default function ProductionRunsPage() {
 
       <div className="space-y-5">
         {runs.length === 0 ? (
-          <div className="bg-white rounded-xl border border-slate-200 p-8 text-center text-sm text-slate-400">
+          <div className="bg-white rounded-lg border border-slate-200 p-8 text-center text-sm text-slate-400">
             No production runs started yet.
           </div>
         ) : (
@@ -241,7 +241,7 @@ export default function ProductionRunsPage() {
             const pkgItems = run.materialIssues.filter((m) => m.itemRole === 'PACKAGING_MATERIAL' && !m.confirmed);
             const expState = expenseMap[run.id] || { type: 'LABOUR', desc: 'Shift labour', amount: '' };
             return (
-              <div key={run.id} className="bg-white rounded-xl border border-slate-200 shadow-sm p-5 space-y-4">
+              <div key={run.id} className="bg-white rounded-lg border border-slate-200 shadow-sm p-5 space-y-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <div className="flex items-center gap-2.5">
@@ -254,7 +254,7 @@ export default function ProductionRunsPage() {
                       <StatusBadge status={run.status} />
                     </div>
                     <div className="text-xs text-slate-500 mt-1">
-                      Date: {run.productionDate} • Batches: {formatQty(run.batchSize)} • Expected Output: <strong>{formatQty(run.expectedOutputQty)} pkts</strong> • Supervisor: {run.supervisorName}
+                      Date: {run.productionDate} â€¢ Batches: {formatQty(run.batchSize)} â€¢ Expected Output: <strong>{formatQty(run.expectedOutputQty)} pkts</strong> â€¢ Supervisor: {run.supervisorName}
                     </div>
                   </div>
                   <div className="flex flex-wrap gap-2">
@@ -314,7 +314,7 @@ export default function ProductionRunsPage() {
                             {mi.confirmed ? (
                               <span className={mi.varianceFlagged ? 'text-rose-700 font-bold' : 'text-slate-600'}>
                                 {mi.variancePct > 0 ? `+${mi.variancePct}%` : `${mi.variancePct}%`}
-                                {mi.varianceFlagged ? ' ⚠' : ''}
+                                {mi.varianceFlagged ? ' âš ' : ''}
                               </span>
                             ) : (
                               '-'
@@ -403,7 +403,7 @@ export default function ProductionRunsPage() {
                     <div className="p-3.5 rounded-lg bg-emerald-50/60 border border-emerald-200 text-xs space-y-1">
                       <div className="font-semibold text-emerald-900">Production Output &amp; Yield</div>
                       <div>Good Output: <strong>{formatQty(run.actualGoodOutput)} packets</strong> (Expected: {formatQty(run.expectedOutputQty)})</div>
-                      <div>Damaged Packaging: <strong>{formatQty(run.damagedPackagingQty)} pcs</strong> • Cartons Used: <strong>{formatQty(run.cartonsUsed)} pcs</strong></div>
+                      <div>Damaged Packaging: <strong>{formatQty(run.damagedPackagingQty)} pcs</strong> â€¢ Cartons Used: <strong>{formatQty(run.cartonsUsed)} pcs</strong></div>
                       <div>Yield Variance: <strong className={run.yieldAlert ? 'text-rose-700' : ''}>{run.yieldVariancePct}%</strong></div>
                     </div>
 
@@ -413,13 +413,13 @@ export default function ProductionRunsPage() {
                           <IndianRupee className="w-3.5 h-3.5" /> Cost per Packet (Weighted Avg + Direct Overheads)
                         </div>
                         <div>
-                          Raw Mat: {formatInr(run.costing.rawMaterialCost)} • Pkg: {formatInr(run.costing.packagingCost)} • Labour: {formatInr(run.costing.labourCost)} • Gas/Power: {formatInr(run.costing.gasPowerCost)}
+                          Raw Mat: {formatInr(run.costing.rawMaterialCost)} â€¢ Pkg: {formatInr(run.costing.packagingCost)} â€¢ Labour: {formatInr(run.costing.labourCost)} â€¢ Gas/Power: {formatInr(run.costing.gasPowerCost)}
                         </div>
                         <div className="text-sm font-bold text-slate-900">
-                          Total Cost: {formatInr(run.costing.totalProductionCost)} → Cost/Packet: ₹{Number(run.costing.costPerPacket).toFixed(4)}
+                          Total Cost: {formatInr(run.costing.totalProductionCost)} â†’ Cost/Packet: â‚¹{Number(run.costing.costPerPacket).toFixed(4)}
                         </div>
                         <div className="text-slate-600">
-                          Ex-Tax Selling Price: {formatInr(run.costing.sellingPricePerPacket)} • Est. Margin: <strong>{formatInr(run.costing.estimatedMarginPerPacket)} ({run.costing.estimatedMarginPct}%)</strong>
+                          Ex-Tax Selling Price: {formatInr(run.costing.sellingPricePerPacket)} â€¢ Est. Margin: <strong>{formatInr(run.costing.estimatedMarginPerPacket)} ({run.costing.estimatedMarginPct}%)</strong>
                         </div>
                       </div>
                     )}
@@ -449,13 +449,13 @@ export default function ProductionRunsPage() {
                       step="0.01"
                       value={expState.amount}
                       onChange={(e) => setExpenseMap({ ...expenseMap, [run.id]: { ...expState, amount: e.target.value } })}
-                      placeholder="Amount (₹)"
+                      placeholder="Amount (â‚¹)"
                       className="px-2.5 py-1.5 border border-slate-300 rounded w-28"
                     />
                     <button
                       type="button"
                       onClick={() => handleAddExpense(run.id)}
-                      className="px-3 py-1.5 bg-slate-900 text-white rounded font-semibold"
+                      className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded font-semibold"
                     >
                       Add Expense
                     </button>

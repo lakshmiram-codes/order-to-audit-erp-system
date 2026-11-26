@@ -86,7 +86,7 @@ export default function ReportsCenterPage() {
 
       <div className="grid lg:grid-cols-12 gap-5">
         {/* Report Selector */}
-        <div className="lg:col-span-3 bg-white rounded-xl border border-slate-200 p-3 shadow-sm space-y-1 h-fit">
+        <div className="lg:col-span-3 bg-white rounded-lg border border-slate-200 p-3 shadow-sm space-y-1 h-fit">
           {REPORT_LIST.map((r) => (
             <button
               key={r.key}
@@ -103,7 +103,7 @@ export default function ReportsCenterPage() {
         </div>
 
         {/* Report Content */}
-        <div className="lg:col-span-9 bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+        <div className="lg:col-span-9 bg-white rounded-lg border border-slate-200 shadow-sm overflow-hidden">
           {loading ? (
             <LoadingSpinner />
           ) : report ? (

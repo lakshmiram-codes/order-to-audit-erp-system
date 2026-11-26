@@ -75,7 +75,7 @@ export default function SuppliersPage() {
       {success && <AlertBanner type="success" message={success} onDismiss={() => setSuccess(null)} />}
 
       {showForm && (
-        <form onSubmit={handleCreate} className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm grid sm:grid-cols-3 gap-3">
+        <form onSubmit={handleCreate} className="bg-white rounded-lg border border-slate-200 p-5 shadow-sm grid sm:grid-cols-3 gap-3">
           <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="Supplier Code" required className="px-3 py-2 border border-slate-300 rounded-lg text-sm" />
           <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Supplier Name" required className="px-3 py-2 border border-slate-300 rounded-lg text-sm" />
           <input value={gstin} onChange={(e) => setGstin(e.target.value)} placeholder="GSTIN" className="px-3 py-2 border border-slate-300 rounded-lg text-sm" />
@@ -86,7 +86,7 @@ export default function SuppliersPage() {
         </form>
       )}
 
-      <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+      <div className="bg-white rounded-lg border border-slate-200 shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-xs text-left">
             <thead className="bg-slate-50 text-slate-500 uppercase border-b border-slate-200">

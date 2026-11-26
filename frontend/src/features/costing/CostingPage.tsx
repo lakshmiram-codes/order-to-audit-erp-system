@@ -28,7 +28,7 @@ export default function CostingPage() {
         </p>
       </div>
 
-      <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+      <div className="bg-white rounded-lg border border-slate-200 shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-xs text-left">
             <thead className="bg-slate-50 text-slate-500 uppercase border-b border-slate-200">
@@ -62,7 +62,7 @@ export default function CostingPage() {
                     <td className="px-4 py-3 text-right">{formatInr(c.gasPowerCost)}</td>
                     <td className="px-4 py-3 text-right font-bold">{formatInr(c.totalProductionCost)}</td>
                     <td className="px-4 py-3 text-right">{formatQty(c.goodOutputQty)}</td>
-                    <td className="px-4 py-3 text-right font-bold text-blue-700">₹{Number(c.costPerPacket).toFixed(4)}</td>
+                    <td className="px-4 py-3 text-right font-bold text-blue-700">â‚¹{Number(c.costPerPacket).toFixed(4)}</td>
                     <td className="px-4 py-3 text-right">{formatInr(c.sellingPricePerPacket)}</td>
                     <td className="px-4 py-3 text-right font-semibold text-emerald-700">
                       {formatInr(c.estimatedMarginPerPacket)} ({c.estimatedMarginPct}%)

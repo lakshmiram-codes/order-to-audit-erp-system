@@ -100,7 +100,7 @@ export default function BomPage() {
       {success && <AlertBanner type="success" message={success} onDismiss={() => setSuccess(null)} />}
 
       {showForm && (
-        <form onSubmit={handleCreate} className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4">
+        <form onSubmit={handleCreate} className="bg-white rounded-lg border border-slate-200 p-5 shadow-sm space-y-4">
           <div className="grid sm:grid-cols-4 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-600 mb-1">Finished Product</label>
@@ -201,7 +201,7 @@ export default function BomPage() {
 
       <div className="space-y-4">
         {boms.map((bom) => (
-          <div key={bom.id} className="bg-white rounded-xl border border-slate-200 shadow-sm p-5 space-y-3">
+          <div key={bom.id} className="bg-white rounded-lg border border-slate-200 shadow-sm p-5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
                 <span className="font-bold text-slate-900">{bom.productName}</span>
@@ -209,7 +209,7 @@ export default function BomPage() {
                 <StatusBadge status={bom.active ? 'POSTED' : 'DRAFT'} />
               </div>
               <div className="text-xs text-slate-600">
-                Batch Size: <strong>{formatQty(bom.batchSize)}</strong> → Expected Output: <strong>{formatQty(bom.expectedOutputQty)} {bom.outputUnitCode}</strong>
+                Batch Size: <strong>{formatQty(bom.batchSize)}</strong> â†’ Expected Output: <strong>{formatQty(bom.expectedOutputQty)} {bom.outputUnitCode}</strong>
               </div>
             </div>
             <div className="overflow-x-auto border border-slate-100 rounded-lg">

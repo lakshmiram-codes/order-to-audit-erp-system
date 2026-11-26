@@ -229,7 +229,7 @@ export default function SalesmanNewOrderPage() {
       {success && <AlertBanner type="success" message={success} onDismiss={() => setSuccess(null)} />}
 
       {pendingOffline.length > 0 && (
-        <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-900 space-y-1">
+        <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 text-xs text-amber-900 space-y-1">
           <div className="font-semibold flex items-center gap-1.5">
             <CloudOff className="w-4 h-4" /> Pending Offline Orders ({pendingOffline.length})
           </div>
@@ -242,7 +242,7 @@ export default function SalesmanNewOrderPage() {
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="bg-white rounded-xl border border-slate-200 shadow-sm p-5 space-y-5">
+      <form onSubmit={handleSubmit} className="bg-white rounded-lg border border-slate-200 shadow-sm p-5 space-y-5">
         <div>
           <label className="block text-xs font-semibold uppercase text-slate-600 mb-1.5">Customer</label>
           <select
@@ -370,25 +370,25 @@ export default function SalesmanNewOrderPage() {
           />
         </div>
 
-        <div className="bg-slate-900 text-white rounded-xl p-4 space-y-1.5 text-sm">
-          <div className="flex justify-between text-slate-300">
+        <div className="bg-slate-50 border border-slate-200 text-slate-900 rounded-lg p-4 space-y-1.5 text-sm">
+          <div className="flex justify-between text-slate-600">
             <span>Subtotal (Taxable)</span>
             <span>{formatInr(subtotal)}</span>
           </div>
-          <div className="flex justify-between text-slate-300">
+          <div className="flex justify-between text-slate-600">
             <span>Est. GST (5%)</span>
             <span>{formatInr(estTax)}</span>
           </div>
-          <div className="flex justify-between font-bold text-base pt-1.5 border-t border-slate-700">
+          <div className="flex justify-between font-bold text-base pt-1.5 border-t border-slate-200">
             <span>Estimated Total</span>
-            <span>{formatInr(subtotal + estTax)}</span>
+            <span className="text-blue-700">{formatInr(subtotal + estTax)}</span>
           </div>
         </div>
 
         <button
           type="submit"
           disabled={submitting}
-          className="w-full py-3 bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 text-white font-semibold rounded-xl text-sm flex items-center justify-center gap-2"
+          className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 text-white font-semibold rounded-lg text-sm flex items-center justify-center gap-2"
         >
           <Check className="w-4 h-4" />
           {submitting ? 'Submitting Order...' : navigator.onLine ? 'Submit Order to Factory' : 'Save Order Offline'}

@@ -100,7 +100,7 @@ export default function PaymentsPage() {
       {success && <AlertBanner type="success" message={success} onDismiss={() => setSuccess(null)} />}
 
       {isAdmin && (
-        <form onSubmit={handleRecordPayment} className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4">
+        <form onSubmit={handleRecordPayment} className="bg-white rounded-lg border border-slate-200 p-5 shadow-sm space-y-4">
           <div className="flex items-center gap-2 font-semibold text-sm text-slate-900">
             <CreditCard className="w-4 h-4 text-blue-600" /> Record Customer Payment
           </div>
@@ -133,7 +133,7 @@ export default function PaymentsPage() {
               </select>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Amount (₹)</label>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Amount (â‚¹)</label>
               <input
                 type="number"
                 step="0.01"
@@ -177,7 +177,7 @@ export default function PaymentsPage() {
       )}
 
       {/* Customer Receivables & Ageing */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+      <div className="bg-white rounded-lg border border-slate-200 shadow-sm overflow-hidden">
         <div className="px-5 py-3.5 border-b border-slate-200 font-semibold text-sm text-slate-900">
           Customer Receivables &amp; Ageing
         </div>
@@ -218,7 +218,7 @@ export default function PaymentsPage() {
       </div>
 
       {/* Payment History */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+      <div className="bg-white rounded-lg border border-slate-200 shadow-sm overflow-hidden">
         <div className="px-5 py-3.5 border-b border-slate-200 font-semibold text-sm text-slate-900">
           Payment Receipts History
         </div>

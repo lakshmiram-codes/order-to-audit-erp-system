@@ -95,12 +95,12 @@ export default function InvoicesDispatchPage() {
 
       <div className="space-y-4">
         {invoices.length === 0 ? (
-          <div className="bg-white rounded-xl border border-slate-200 p-8 text-center text-sm text-slate-400">
+          <div className="bg-white rounded-lg border border-slate-200 p-8 text-center text-sm text-slate-400">
             No GST invoices generated yet.
           </div>
         ) : (
           invoices.map((inv) => (
-            <div key={inv.id} className="bg-white rounded-xl border border-slate-200 shadow-sm p-5 space-y-3">
+            <div key={inv.id} className="bg-white rounded-lg border border-slate-200 shadow-sm p-5 space-y-3">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <div className="flex items-center gap-2.5">
@@ -117,7 +117,7 @@ export default function InvoicesDispatchPage() {
                     )}
                   </div>
                   <div className="text-xs text-slate-600 mt-1">
-                    {inv.customerName} • Place of Supply: <strong>{inv.placeOfSupply}</strong> ({inv.interState ? 'IGST' : 'CGST + SGST'}) • Order {inv.orderNumber} • Date {inv.invoiceDate}
+                    {inv.customerName} â€¢ Place of Supply: <strong>{inv.placeOfSupply}</strong> ({inv.interState ? 'IGST' : 'CGST + SGST'}) â€¢ Order {inv.orderNumber} â€¢ Date {inv.invoiceDate}
                   </div>
                 </div>
                 <div className="text-right text-xs space-y-0.5">

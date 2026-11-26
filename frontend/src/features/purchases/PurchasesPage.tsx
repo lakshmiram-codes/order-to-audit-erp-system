@@ -105,7 +105,7 @@ export default function PurchasesPage() {
       {success && <AlertBanner type="success" message={success} onDismiss={() => setSuccess(null)} />}
 
       {canEdit && (
-        <form onSubmit={handleCreate} className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4">
+        <form onSubmit={handleCreate} className="bg-white rounded-lg border border-slate-200 p-5 shadow-sm space-y-4">
           <div className="font-semibold text-sm text-slate-900 flex items-center gap-2">
             <Plus className="w-4 h-4 text-blue-600" /> Record Material Purchase
           </div>
@@ -147,7 +147,7 @@ export default function PurchasesPage() {
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">Rate (₹ / unit)</label>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Rate (â‚¹ / unit)</label>
               <input
                 type="number"
                 step="0.01"
@@ -182,7 +182,7 @@ export default function PurchasesPage() {
         </form>
       )}
 
-      <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+      <div className="bg-white rounded-lg border border-slate-200 shadow-sm overflow-hidden">
         <div className="px-5 py-3.5 border-b border-slate-200 font-semibold text-sm text-slate-900">Purchase Register</div>
         <div className="overflow-x-auto">
           <table className="w-full text-xs text-left">

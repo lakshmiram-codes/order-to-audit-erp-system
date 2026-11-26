@@ -76,7 +76,7 @@ export default function CustomersPage() {
       {success && <AlertBanner type="success" message={success} onDismiss={() => setSuccess(null)} />}
 
       {showForm && (
-        <form onSubmit={handleCreate} className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm grid sm:grid-cols-3 gap-3">
+        <form onSubmit={handleCreate} className="bg-white rounded-lg border border-slate-200 p-5 shadow-sm grid sm:grid-cols-3 gap-3">
           <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="Code (e.g. CUST-003)" required className="px-3 py-2 border border-slate-300 rounded-lg text-sm" />
           <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Customer Name" required className="px-3 py-2 border border-slate-300 rounded-lg text-sm" />
           <select value={customerType} onChange={(e) => setCustomerType(e.target.value as 'RETAILER' | 'DISTRIBUTOR')} className="px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white">
@@ -91,7 +91,7 @@ export default function CustomersPage() {
         </form>
       )}
 
-      <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+      <div className="bg-white rounded-lg border border-slate-200 shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-xs text-left">
             <thead className="bg-slate-50 text-slate-500 uppercase border-b border-slate-200">

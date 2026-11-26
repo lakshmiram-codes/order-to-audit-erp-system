@@ -138,12 +138,12 @@ export default function OrdersPage() {
 
       <div className="space-y-4">
         {orders.length === 0 ? (
-          <div className="bg-white rounded-xl border border-slate-200 p-8 text-center text-sm text-slate-400">
+          <div className="bg-white rounded-lg border border-slate-200 p-8 text-center text-sm text-slate-400">
             No sales orders found.
           </div>
         ) : (
           orders.map((order) => (
-            <div key={order.id} className="bg-white rounded-xl border border-slate-200 shadow-sm p-5 space-y-3">
+            <div key={order.id} className="bg-white rounded-lg border border-slate-200 shadow-sm p-5 space-y-3">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <div className="flex items-center gap-2.5">
@@ -154,7 +154,7 @@ export default function OrdersPage() {
                     </span>
                   </div>
                   <div className="text-sm text-slate-600 mt-1">
-                    <span className="font-semibold text-slate-800">{order.customerName}</span> ({order.customerState}) • By {order.salesmanName} • {order.orderDate}
+                    <span className="font-semibold text-slate-800">{order.customerName}</span> ({order.customerState}) â€¢ By {order.salesmanName} â€¢ {order.orderDate}
                   </div>
                 </div>
                 <div className="text-right">
@@ -270,8 +270,8 @@ export default function OrdersPage() {
 
       {/* Edit Modal */}
       {editingOrder && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl max-w-lg w-full p-5 space-y-4 shadow-xl">
+        <div className="fixed inset-0 z-50 bg-slate-500/40 flex items-center justify-center p-4">
+          <div className="bg-white rounded-lg max-w-lg w-full p-5 space-y-4 shadow-md">
             <h3 className="font-bold text-slate-900">Edit Order {editingOrder.orderNumber}</h3>
             <div className="space-y-3">
               {editItems.map((it, idx) => (
@@ -292,7 +292,7 @@ export default function OrdersPage() {
                     />
                   </div>
                   <div>
-                    <label className="block text-slate-500 mb-0.5">Unit Price (₹)</label>
+                    <label className="block text-slate-500 mb-0.5">Unit Price (â‚¹)</label>
                     <input
                       type="number"
                       min="0.01"

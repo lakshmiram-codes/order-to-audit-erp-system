@@ -131,7 +131,7 @@ export default function InventoryPage() {
       {success && <AlertBanner type="success" message={success} onDismiss={() => setSuccess(null)} />}
 
       {/* Stock Summary Table */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+      <div className="bg-white rounded-lg border border-slate-200 shadow-sm overflow-hidden">
         <div className="px-5 py-3.5 border-b border-slate-200 font-semibold text-sm text-slate-900">
           Current Stock Balances
         </div>
@@ -173,7 +173,7 @@ export default function InventoryPage() {
 
       {/* Stock Adjustment Form (Admin / Supervisor only) */}
       {canAdjust && (
-        <form onSubmit={handleAdjust} className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-3">
+        <form onSubmit={handleAdjust} className="bg-white rounded-lg border border-slate-200 p-5 shadow-sm space-y-3">
           <div className="font-semibold text-sm text-slate-900">Record Audited Stock Adjustment</div>
           <div className="grid sm:grid-cols-4 gap-3">
             <select
@@ -211,14 +211,14 @@ export default function InventoryPage() {
               className="px-3 py-2 border border-slate-300 rounded-lg text-sm"
             />
           </div>
-          <button type="submit" className="px-4 py-2 bg-slate-900 text-white rounded-lg text-xs font-semibold">
+          <button type="submit" className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-md text-xs font-semibold">
             Post Adjustment
           </button>
         </form>
       )}
 
       {/* Traceable Stock Ledger */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+      <div className="bg-white rounded-lg border border-slate-200 shadow-sm overflow-hidden">
         <div className="px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
           <span className="font-semibold text-sm text-slate-900">Source-Linked Stock Ledger</span>
           <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -263,7 +263,7 @@ export default function InventoryPage() {
                     {formatQty(l.balanceAfter)} {l.unitCode}
                   </td>
                   <td className="px-4 py-2.5 text-right tabular-nums">{formatInr(l.unitCost)}</td>
-                  <td className="px-4 py-2.5 font-mono">{l.sourceDocType} • {l.sourceDocNumber}</td>
+                  <td className="px-4 py-2.5 font-mono">{l.sourceDocType} â€¢ {l.sourceDocNumber}</td>
                   <td className="px-4 py-2.5 text-slate-500">{l.createdByUsername}</td>
                 </tr>
               ))}
@@ -273,7 +273,7 @@ export default function InventoryPage() {
       </div>
 
       {/* Ledger vs Balance Reconciliation */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+      <div className="bg-white rounded-lg border border-slate-200 shadow-sm overflow-hidden">
         <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
           <span className="font-semibold text-sm text-slate-900">Stock Balance vs Ledger Reconciliation</span>
           <span className="text-xs text-slate-500">

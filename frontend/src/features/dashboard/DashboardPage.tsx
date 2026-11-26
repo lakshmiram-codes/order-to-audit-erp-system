@@ -87,7 +87,7 @@ export default function DashboardPage() {
           <KpiCard label="Total Order Value" value={formatInr(salesmanSummary.totalOrderValue)} accent="slate" icon={<IndianRupee className="w-4 h-4" />} />
         </div>
 
-        <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+        <div className="bg-white rounded-lg border border-slate-200 shadow-sm overflow-hidden">
           <div className="px-5 py-4 border-b border-slate-200 font-semibold text-slate-900 text-sm">
             Customer-wise Sales (Your Accounts)
           </div>
@@ -176,7 +176,7 @@ export default function DashboardPage() {
         <KpiCard
           label="Variance Alerts (>3%)"
           value={String(summary.yieldVarianceAlertCount + summary.consumptionVarianceAlertCount)}
-          subtext={`${summary.yieldVarianceAlertCount} yield • ${summary.consumptionVarianceAlertCount} consumption`}
+          subtext={`${summary.yieldVarianceAlertCount} yield â€¢ ${summary.consumptionVarianceAlertCount} consumption`}
           accent={summary.yieldVarianceAlertCount + summary.consumptionVarianceAlertCount > 0 ? 'rose' : 'emerald'}
           icon={<AlertTriangle className="w-4 h-4" />}
         />
@@ -184,7 +184,7 @@ export default function DashboardPage() {
 
       {/* Charts Row (only rendered from real API data) */}
       <div className="grid lg:grid-cols-2 gap-6">
-        <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
+        <div className="bg-white rounded-lg border border-slate-200 p-5 shadow-sm">
           <h3 className="text-sm font-semibold text-slate-900 mb-4">Invoiced Sales by Date</h3>
           {summary.salesTrend.length === 0 ? (
             <div className="h-56 flex items-center justify-center text-xs text-slate-400">No posted invoices in selected range</div>
@@ -203,7 +203,7 @@ export default function DashboardPage() {
           )}
         </div>
 
-        <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
+        <div className="bg-white rounded-lg border border-slate-200 p-5 shadow-sm">
           <h3 className="text-sm font-semibold text-slate-900 mb-4">Inventory Valuation by Category</h3>
           {summary.stockComposition.length === 0 ? (
             <div className="h-56 flex items-center justify-center text-xs text-slate-400">No stock valuation data</div>
@@ -226,7 +226,7 @@ export default function DashboardPage() {
 
       {/* Variance Alerts & Recent Activity */}
       <div className="grid lg:grid-cols-2 gap-6">
-        <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+        <div className="bg-white rounded-lg border border-slate-200 shadow-sm overflow-hidden">
           <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
             <h3 className="text-sm font-semibold text-slate-900">Production Variance Alerts (&gt; 3%)</h3>
             <span className="text-xs text-slate-500">{summary.varianceAlerts.length} alerts</span>
@@ -239,7 +239,7 @@ export default function DashboardPage() {
                 <div key={i} className="px-5 py-3 flex items-center justify-between text-xs">
                   <div>
                     <div className="font-semibold text-slate-900">
-                      {a.runNumber} • {a.alertType}: {a.itemName}
+                      {a.runNumber} â€¢ {a.alertType}: {a.itemName}
                     </div>
                     <div className="text-slate-500">{a.details}</div>
                   </div>
@@ -252,7 +252,7 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+        <div className="bg-white rounded-lg border border-slate-200 shadow-sm overflow-hidden">
           <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
             <h3 className="text-sm font-semibold text-slate-900">Recent Transactions</h3>
             {hasRole('OWNER', 'ADMIN', 'ACCOUNTANT_AUDITOR') && <span className="text-xs text-slate-500">Persisted ledger events</span>}
@@ -265,10 +265,10 @@ export default function DashboardPage() {
                 <div key={i} className="px-5 py-3 flex items-center justify-between text-xs">
                   <div>
                     <div className="font-semibold text-slate-900">
-                      {t.type} • {t.referenceNumber}
+                      {t.type} â€¢ {t.referenceNumber}
                     </div>
                     <div className="text-slate-500">
-                      {t.partyOrProduct} • {t.date}
+                      {t.partyOrProduct} â€¢ {t.date}
                     </div>
                   </div>
                   <StatusBadge status={t.status} />
