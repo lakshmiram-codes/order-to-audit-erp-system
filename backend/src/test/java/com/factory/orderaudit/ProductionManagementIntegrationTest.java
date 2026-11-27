@@ -7,6 +7,8 @@ import com.factory.orderaudit.production.ProductionDtos.CompleteProductionReques
 import com.factory.orderaudit.production.ProductionRun;
 import com.factory.orderaudit.production.ProductionRunRepository;
 import com.factory.orderaudit.production.ProductionService;
+import com.factory.orderaudit.user.User;
+import com.factory.orderaudit.user.UserRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -19,6 +21,7 @@ import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -51,6 +54,9 @@ class ProductionManagementIntegrationTest extends AbstractIntegrationTest {
 
     @Autowired
     private AuditLogRepository auditLogRepository;
+
+    @Autowired
+    private UserRepository userRepository;
 
     private String login(String username) throws Exception {
         String body = objectMapper.writeValueAsString(Map.of("username", username, "password", "Password@123"));
@@ -918,6 +924,118 @@ class ProductionManagementIntegrationTest extends AbstractIntegrationTest {
         mockMvc.perform(post("/api/production/" + run3Id + "/cancel")
                         .header("Authorization", "Bearer " + supervisorToken))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void preservesExactInventoryAndFinishedGoodsValuationOnUnevenMaterialReturnsAndCancellations() throws Exception {
+        String adminToken = login("admin");
+        String supervisorToken = login("supervisor");
+        String suffix = UUID.randomUUID().toString().substring(0, 6).toUpperCase();
+
+        JsonNode prod = createProduct(adminToken, "VAL-RET-" + suffix, "Valuation Murukku " + suffix);
+        long prodId = prod.path("id").asLong();
+        long packId = prod.path("packSizes").get(0).path("id").asLong();
+        JsonNode fgSummary = objectMapper.readTree(mockMvc.perform(get("/api/inventory/summary")
+                        .param("itemType", "FINISHED_GOOD")
+                        .param("search", "Valuation Murukku " + suffix)
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString()).path("data");
+        long fgItemId = fgSummary.get(0).path("inventoryItemId").asLong();
+
+        // Raw item: 3 kg with total carrying value ₹1.01 (0.3367/kg); Packaging item: 300 pieces with total ₹1.00 (0.0033/piece)
+        long rawKgId = inventoryService.createInventoryItem(new com.factory.orderaudit.inventory.InventoryDtos.CreateInventoryItemRequest(
+                "RM-VAL-" + suffix, "Uneven Raw " + suffix, InventoryItemType.RAW_MATERIAL, "kg", BigDecimal.ZERO)).getId();
+        long pkgPcId = inventoryService.createInventoryItem(new com.factory.orderaudit.inventory.InventoryDtos.CreateInventoryItemRequest(
+                "PK-VAL-" + suffix, "Uneven Pouch " + suffix, InventoryItemType.PACKAGING_MATERIAL, "piece", BigDecimal.ZERO)).getId();
+
+        User adminUser = userRepository.findByUsername("admin").orElseThrow();
+        inventoryService.recordReceiptWithTotalCost(
+                rawKgId, new BigDecimal("3"), "kg", new BigDecimal("1.01"),
+                StockTransactionType.OPENING, "TEST", rawKgId, "OP-R-" + suffix, LocalDate.now(), adminUser, "uneven raw");
+        inventoryService.recordReceiptWithTotalCost(
+                pkgPcId, new BigDecimal("300"), "piece", new BigDecimal("1.00"),
+                StockTransactionType.OPENING, "TEST", pkgPcId, "OP-P-" + suffix, LocalDate.now(), adminUser, "uneven pkg");
+
+        // Active BOM consuming all 3 kg and all 300 pieces per batch of 100 packets
+        String bomResp = mockMvc.perform(post("/api/boms")
+                        .header("Authorization", "Bearer " + supervisorToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "bomCode", "BOM-VALR-" + suffix,
+                                "productId", prodId,
+                                "packSizeId", packId,
+                                "expectedOutputQty", 100,
+                                "activateImmediately", true,
+                                "items", List.of(
+                                        Map.of("inventoryItemId", rawKgId, "standardQty", 3, "unitCode", "kg"),
+                                        Map.of("inventoryItemId", pkgPcId, "standardQty", 300, "unitCode", "piece", "packagingRule", "UNIT_PACK")
+                                )
+                        ))))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        long bomId = objectMapper.readTree(bomResp).path("data").path("id").asLong();
+
+        // Part A: Start & cancel run issuing full 3 kg (₹1.01) & 300 pouches (₹1.00) -> exact ₹1.01 & ₹1.00 restored
+        long cancelRunId = createPlannedRun(supervisorToken, prodId, packId, bomId, 100);
+        mockMvc.perform(post("/api/production/" + cancelRunId + "/start")
+                        .header("Authorization", "Bearer " + supervisorToken))
+                .andExpect(status().isOk());
+        assertEquals(0, new BigDecimal("0.00").compareTo(stockBalanceRepository.findById(rawKgId).orElseThrow().getTotalValue()));
+        assertEquals(0, new BigDecimal("0.00").compareTo(stockBalanceRepository.findById(pkgPcId).orElseThrow().getTotalValue()));
+
+        mockMvc.perform(post("/api/production/" + cancelRunId + "/cancel")
+                        .header("Authorization", "Bearer " + supervisorToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"Verify exact full-value reversal\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("CANCELLED"));
+        assertEquals(0, new BigDecimal("1.01").compareTo(stockBalanceRepository.findById(rawKgId).orElseThrow().getTotalValue()));
+        assertEquals(0, new BigDecimal("1.00").compareTo(stockBalanceRepository.findById(pkgPcId).orElseThrow().getTotalValue()));
+
+        // Part B: Start run issuing 3 kg (₹1.01) & 300 pouches (₹1.00), then return half raw (1.5 kg) & 200 pouches
+        long runId = createPlannedRun(supervisorToken, prodId, packId, bomId, 100);
+        mockMvc.perform(post("/api/production/" + runId + "/start")
+                        .header("Authorization", "Bearer " + supervisorToken))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(put("/api/production/" + runId + "/materials/actual")
+                        .header("Authorization", "Bearer " + supervisorToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("items", List.of(
+                                Map.of("inventoryItemId", rawKgId, "actualConsumedQty", 1.5, "wastageQty", 0, "returnedQty", 1.5, "unitCode", "kg"),
+                                Map.of("inventoryItemId", pkgPcId, "actualConsumedQty", 100, "wastageQty", 0, "returnedQty", 200, "unitCode", "piece")
+                        )))))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(put("/api/production/" + runId + "/output")
+                        .header("Authorization", "Bearer " + supervisorToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"goodOutputQty\":10,\"rejectedOutputQty\":0}"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/production/" + runId + "/complete")
+                        .header("Authorization", "Bearer " + supervisorToken))
+                .andExpect(status().isOk());
+
+        // Exact conservation of total carrying value: raw remaining + pkg remaining + FG valuation == 1.01 + 1.00 = 2.01
+        StockBalance rawEnd = stockBalanceRepository.findById(rawKgId).orElseThrow();
+        StockBalance pkgEnd = stockBalanceRepository.findById(pkgPcId).orElseThrow();
+        StockBalance fgEnd = stockBalanceRepository.findById(fgItemId).orElseThrow();
+
+        // 1.5/3 * 1.01 = 0.505 -> return 0.51, net consumed 0.50; 200/300 * 1.00 = 0.67, net consumed 0.33 => FG = 0.83
+        assertEquals(0, new BigDecimal("0.51").compareTo(rawEnd.getTotalValue()));
+        assertEquals(0, new BigDecimal("0.67").compareTo(pkgEnd.getTotalValue()));
+        assertEquals(0, new BigDecimal("0.83").compareTo(fgEnd.getTotalValue()));
+        assertEquals(0, new BigDecimal("2.01").compareTo(
+                rawEnd.getTotalValue().add(pkgEnd.getTotalValue()).add(fgEnd.getTotalValue())));
+
+        for (Long checkId : List.of(rawKgId, pkgPcId, fgItemId)) {
+            var rec = inventoryService.reconcileStock().stream()
+                    .filter(r -> r.inventoryItemId().equals(checkId))
+                    .findFirst().orElseThrow();
+            assertTrue(rec.reconciled(), "Reconciliation mismatch after return/completion for item " + checkId);
+        }
     }
 
     private long createPlannedRun(String token, long prodId, long packId, long bomId, double qty) throws Exception {

@@ -166,10 +166,51 @@ public class InventoryService {
         }
         StockBalance balance = stockBalanceRepository.findWithLockByInventoryItemId(inventoryItemId)
                 .orElseThrow(() -> new ResourceNotFoundException("Stock balance not found for item: " + inventoryItemId));
-        InventoryItem item = balance.getInventoryItem();
-
-        BigDecimal qtyInBase = unitConversionService.convert(quantity, unitCode, item.getUnitCode());
+        BigDecimal qtyInBase = unitConversionService.convert(quantity, unitCode, balance.getInventoryItem().getUnitCode());
         BigDecimal totalIncomingCost = quantity.multiply(unitCostInGivenUnit).setScale(2, RoundingMode.HALF_UP);
+        applyReceipt(balance, qtyInBase, totalIncomingCost, txType, sourceDocType, sourceDocId, sourceDocNumber, txDate, actor, remarks);
+    }
+
+    @Transactional
+    public void recordReceiptWithTotalCost(
+            Long inventoryItemId,
+            BigDecimal quantity,
+            String unitCode,
+            BigDecimal totalCostInMoney,
+            StockTransactionType txType,
+            String sourceDocType,
+            Long sourceDocId,
+            String sourceDocNumber,
+            LocalDate txDate,
+            User actor,
+            String remarks
+    ) {
+        if (quantity == null || quantity.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new BusinessException("Receipt quantity must be positive");
+        }
+        if (totalCostInMoney == null || totalCostInMoney.compareTo(BigDecimal.ZERO) < 0) {
+            throw new BusinessException("Receipt total cost cannot be negative");
+        }
+        StockBalance balance = stockBalanceRepository.findWithLockByInventoryItemId(inventoryItemId)
+                .orElseThrow(() -> new ResourceNotFoundException("Stock balance not found for item: " + inventoryItemId));
+        BigDecimal qtyInBase = unitConversionService.convert(quantity, unitCode, balance.getInventoryItem().getUnitCode());
+        BigDecimal roundedTotalCost = totalCostInMoney.setScale(2, RoundingMode.HALF_UP);
+        applyReceipt(balance, qtyInBase, roundedTotalCost, txType, sourceDocType, sourceDocId, sourceDocNumber, txDate, actor, remarks);
+    }
+
+    private void applyReceipt(
+            StockBalance balance,
+            BigDecimal qtyInBase,
+            BigDecimal totalIncomingCost,
+            StockTransactionType txType,
+            String sourceDocType,
+            Long sourceDocId,
+            String sourceDocNumber,
+            LocalDate txDate,
+            User actor,
+            String remarks
+    ) {
+        InventoryItem item = balance.getInventoryItem();
         BigDecimal effectiveUnitCost = totalIncomingCost.divide(qtyInBase, 4, RoundingMode.HALF_UP);
 
         BigDecimal oldQty = balance.getQuantityOnHand();
@@ -273,7 +314,7 @@ public class InventoryService {
             User actor,
             String remarks
     ) {
-        if (quantity.compareTo(BigDecimal.ZERO) <= 0) {
+        if (quantity == null || quantity.compareTo(BigDecimal.ZERO) <= 0) {
             throw new BusinessException("Consumption quantity must be positive");
         }
         StockBalance balance = stockBalanceRepository.findWithLockByInventoryItemId(inventoryItemId)
@@ -281,20 +322,36 @@ public class InventoryService {
         InventoryItem item = balance.getInventoryItem();
 
         BigDecimal qtyInBase = unitConversionService.convert(quantity, unitCode, item.getUnitCode());
-        if (balance.getQuantityOnHand().compareTo(qtyInBase) < 0) {
-            throw new InsufficientStockException(item.getName(), balance.getQuantityOnHand(), qtyInBase);
+        BigDecimal currentQty = balance.getQuantityOnHand();
+        if (currentQty.compareTo(qtyInBase) < 0) {
+            throw new InsufficientStockException(item.getName(), currentQty, qtyInBase);
+        }
+        BigDecimal currentValue = balance.getTotalValue();
+        if (currentValue.compareTo(BigDecimal.ZERO) < 0) {
+            throw new BusinessException("Negative inventory carrying value detected for item: " + item.getName());
         }
 
-        BigDecimal unitCost = balance.getAvgUnitCost();
-        BigDecimal totalCost = qtyInBase.multiply(unitCost).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal newQty = currentQty.subtract(qtyInBase).setScale(4, RoundingMode.HALF_UP);
+        // Derive consumption cost from authoritative carrying totalValue to avoid cumulative unit-cost rounding drift.
+        BigDecimal totalCost;
+        if (newQty.compareTo(BigDecimal.ZERO) == 0) {
+            totalCost = currentValue.setScale(2, RoundingMode.HALF_UP);
+        } else {
+            totalCost = currentValue.multiply(qtyInBase)
+                    .divide(currentQty, 2, RoundingMode.HALF_UP);
+            if (totalCost.compareTo(currentValue) > 0) {
+                totalCost = currentValue.setScale(2, RoundingMode.HALF_UP);
+            }
+        }
 
-        BigDecimal newQty = balance.getQuantityOnHand().subtract(qtyInBase).setScale(4, RoundingMode.HALF_UP);
-        BigDecimal newValue = newQty.compareTo(BigDecimal.ZERO) == 0
-                ? BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP)
-                : balance.getTotalValue().subtract(totalCost).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal newValue = currentValue.subtract(totalCost).setScale(2, RoundingMode.HALF_UP);
+        if (newValue.compareTo(BigDecimal.ZERO) < 0) {
+            throw new BusinessException("Inventory value cannot become negative for item: " + item.getName());
+        }
+        BigDecimal unitCost = totalCost.divide(qtyInBase, 4, RoundingMode.HALF_UP);
         BigDecimal newAvgCost = newQty.compareTo(BigDecimal.ZERO) > 0
                 ? newValue.divide(newQty, 4, RoundingMode.HALF_UP)
-                : unitCost;
+                : BigDecimal.ZERO.setScale(4, RoundingMode.HALF_UP);
 
         balance.setQuantityOnHand(newQty);
         balance.setTotalValue(newValue);

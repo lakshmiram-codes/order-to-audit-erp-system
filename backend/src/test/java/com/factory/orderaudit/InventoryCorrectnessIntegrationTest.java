@@ -230,4 +230,143 @@ class InventoryCorrectnessIntegrationTest extends AbstractIntegrationTest {
                 )
         )));
     }
+
+    @Test
+    void carryingValueConsumesThreeUnitsTotalOneRupeeWithoutRoundingLoss() {
+        User admin = userRepository.findByUsername("admin").orElseThrow();
+        String code = "TEST-ONE-RUPEE-" + UUID.randomUUID().toString().substring(0, 6);
+        InventoryItem item = inventoryService.createInventoryItem(new InventoryDtos.CreateInventoryItemRequest(
+                code, "Three Unit One Rupee Item", InventoryItemType.RAW_MATERIAL, "piece", BigDecimal.ZERO
+        ));
+
+        inventoryService.recordReceiptWithTotalCost(
+                item.getId(), new BigDecimal("3"), "piece", new BigDecimal("1.00"),
+                StockTransactionType.OPENING, "TEST", item.getId(), "T-1R", LocalDate.now(), admin, "3 units = 1.00");
+
+        StockBalance initial = stockBalanceRepository.findById(item.getId()).orElseThrow();
+        assertEquals(0, new BigDecimal("3.0000").compareTo(initial.getQuantityOnHand()));
+        assertEquals(0, new BigDecimal("1.00").compareTo(initial.getTotalValue()));
+        assertEquals(0, new BigDecimal("0.3333").compareTo(initial.getAvgUnitCost()));
+
+        var c1 = inventoryService.consumeStock(item.getId(), BigDecimal.ONE, "piece",
+                StockTransactionType.PRODUCTION_ISSUE, "TEST", item.getId(), "T-1R-1", LocalDate.now(), admin, "c1");
+        StockBalance b1 = stockBalanceRepository.findById(item.getId()).orElseThrow();
+        assertEquals(0, new BigDecimal("0.33").compareTo(c1.totalCost()));
+        assertEquals(0, new BigDecimal("2.0000").compareTo(b1.getQuantityOnHand()));
+        assertEquals(0, new BigDecimal("0.67").compareTo(b1.getTotalValue()));
+        assertEquals(0, new BigDecimal("0.3350").compareTo(b1.getAvgUnitCost()));
+
+        var c2 = inventoryService.consumeStock(item.getId(), BigDecimal.ONE, "piece",
+                StockTransactionType.PRODUCTION_ISSUE, "TEST", item.getId(), "T-1R-2", LocalDate.now(), admin, "c2");
+        StockBalance b2 = stockBalanceRepository.findById(item.getId()).orElseThrow();
+        assertEquals(0, new BigDecimal("0.34").compareTo(c2.totalCost()));
+        assertEquals(0, new BigDecimal("1.0000").compareTo(b2.getQuantityOnHand()));
+        assertEquals(0, new BigDecimal("0.33").compareTo(b2.getTotalValue()));
+        assertEquals(0, new BigDecimal("0.3300").compareTo(b2.getAvgUnitCost()));
+
+        var c3 = inventoryService.consumeStock(item.getId(), BigDecimal.ONE, "piece",
+                StockTransactionType.PRODUCTION_ISSUE, "TEST", item.getId(), "T-1R-3", LocalDate.now(), admin, "c3");
+        StockBalance b3 = stockBalanceRepository.findById(item.getId()).orElseThrow();
+        assertEquals(0, new BigDecimal("0.33").compareTo(c3.totalCost()));
+        assertEquals(0, BigDecimal.ZERO.compareTo(b3.getQuantityOnHand()));
+        assertEquals(0, new BigDecimal("0.00").compareTo(b3.getTotalValue()));
+        assertEquals(0, new BigDecimal("0.0000").compareTo(b3.getAvgUnitCost()));
+
+        BigDecimal totalConsumed = c1.totalCost().add(c2.totalCost()).add(c3.totalCost());
+        assertEquals(0, new BigDecimal("1.00").compareTo(totalConsumed));
+
+        var rec = inventoryService.reconcileStock().stream()
+                .filter(r -> r.inventoryItemId().equals(item.getId()))
+                .findFirst().orElseThrow();
+        assertTrue(rec.reconciled());
+        assertEquals(0, BigDecimal.ZERO.compareTo(rec.qtyDiscrepancy()));
+        assertEquals(0, BigDecimal.ZERO.compareTo(rec.valueDiscrepancy()));
+    }
+
+    @Test
+    void partialAndFinalConsumptionsAndWeightedAverageReceiptsReconcileExactly() {
+        User admin = userRepository.findByUsername("admin").orElseThrow();
+
+        // Scenario A: Partial consumption (1 of 3 @ ₹1.01) followed by full remaining (2 units)
+        String codeA = "TEST-PARTIAL-" + UUID.randomUUID().toString().substring(0, 6);
+        InventoryItem itemA = inventoryService.createInventoryItem(new InventoryDtos.CreateInventoryItemRequest(
+                codeA, "Partial Full Item", InventoryItemType.RAW_MATERIAL, "piece", BigDecimal.ZERO
+        ));
+        inventoryService.recordReceiptWithTotalCost(
+                itemA.getId(), new BigDecimal("3"), "piece", new BigDecimal("1.01"),
+                StockTransactionType.OPENING, "TEST", itemA.getId(), "T-A0", LocalDate.now(), admin, "init");
+
+        var partA = inventoryService.consumeStock(itemA.getId(), BigDecimal.ONE, "piece",
+                StockTransactionType.DISPATCH, "TEST", itemA.getId(), "T-A1", LocalDate.now(), admin, "partial");
+        assertEquals(0, new BigDecimal("0.34").compareTo(partA.totalCost()));
+        StockBalance afterPartA = stockBalanceRepository.findById(itemA.getId()).orElseThrow();
+        assertEquals(0, new BigDecimal("0.67").compareTo(afterPartA.getTotalValue()));
+        assertEquals(0, new BigDecimal("0.3350").compareTo(afterPartA.getAvgUnitCost()));
+
+        var remA = inventoryService.consumeStock(itemA.getId(), new BigDecimal("2"), "piece",
+                StockTransactionType.DISPATCH, "TEST", itemA.getId(), "T-A2", LocalDate.now(), admin, "remaining");
+        assertEquals(0, new BigDecimal("0.67").compareTo(remA.totalCost()));
+        assertEquals(0, new BigDecimal("1.01").compareTo(partA.totalCost().add(remA.totalCost())));
+        StockBalance finalA = stockBalanceRepository.findById(itemA.getId()).orElseThrow();
+        assertEquals(0, new BigDecimal("0.00").compareTo(finalA.getTotalValue()));
+        assertEquals(0, BigDecimal.ZERO.compareTo(finalA.getQuantityOnHand()));
+
+        // Scenario B: Small-unit fractional consumption absorbing remaining value (300 units @ ₹1.00, 100+100+100)
+        String codeB = "TEST-FINAL-REM-" + UUID.randomUUID().toString().substring(0, 6);
+        InventoryItem itemB = inventoryService.createInventoryItem(new InventoryDtos.CreateInventoryItemRequest(
+                codeB, "Final Absorb Item", InventoryItemType.PACKAGING_MATERIAL, "piece", BigDecimal.ZERO
+        ));
+        inventoryService.recordReceiptWithTotalCost(
+                itemB.getId(), new BigDecimal("300"), "piece", new BigDecimal("1.00"),
+                StockTransactionType.OPENING, "TEST", itemB.getId(), "T-B0", LocalDate.now(), admin, "init");
+        var b1 = inventoryService.consumeStock(itemB.getId(), new BigDecimal("100"), "piece",
+                StockTransactionType.PACKAGING_CONSUMPTION, "TEST", itemB.getId(), "T-B1", LocalDate.now(), admin, "b1");
+        var b2 = inventoryService.consumeStock(itemB.getId(), new BigDecimal("100"), "piece",
+                StockTransactionType.PACKAGING_CONSUMPTION, "TEST", itemB.getId(), "T-B2", LocalDate.now(), admin, "b2");
+        var b3 = inventoryService.consumeStock(itemB.getId(), new BigDecimal("100"), "piece",
+                StockTransactionType.PACKAGING_CONSUMPTION, "TEST", itemB.getId(), "T-B3", LocalDate.now(), admin, "b3");
+        assertEquals(0, new BigDecimal("0.33").compareTo(b1.totalCost()));
+        assertEquals(0, new BigDecimal("0.34").compareTo(b2.totalCost()));
+        assertEquals(0, new BigDecimal("0.33").compareTo(b3.totalCost()));
+        assertEquals(0, new BigDecimal("1.00").compareTo(b1.totalCost().add(b2.totalCost()).add(b3.totalCost())));
+        StockBalance finalB = stockBalanceRepository.findById(itemB.getId()).orElseThrow();
+        assertEquals(0, new BigDecimal("0.00").compareTo(finalB.getTotalValue()));
+
+        // Scenario C: Weighted-average receipts followed by multiple uneven consumptions
+        String codeC = "TEST-WAVG-MULT-" + UUID.randomUUID().toString().substring(0, 6);
+        InventoryItem itemC = inventoryService.createInventoryItem(new InventoryDtos.CreateInventoryItemRequest(
+                codeC, "Weighted Avg Multi Consume", InventoryItemType.RAW_MATERIAL, "kg", BigDecimal.ZERO
+        ));
+        inventoryService.recordReceipt(itemC.getId(), new BigDecimal("10"), "kg", new BigDecimal("12.34"),
+                StockTransactionType.OPENING, "TEST", itemC.getId(), "T-C0", LocalDate.now(), admin, "r1"); // 123.40
+        inventoryService.recordReceipt(itemC.getId(), new BigDecimal("7"), "kg", new BigDecimal("15.77"),
+                StockTransactionType.PURCHASE_RECEIPT, "TEST", itemC.getId(), "T-C1", LocalDate.now(), admin, "r2"); // 110.39 => 17kg, 233.79
+
+        var w1 = inventoryService.consumeStock(itemC.getId(), new BigDecimal("3"), "kg",
+                StockTransactionType.PRODUCTION_ISSUE, "TEST", itemC.getId(), "T-C2", LocalDate.now(), admin, "w1");
+        StockBalance balC1 = stockBalanceRepository.findById(itemC.getId()).orElseThrow();
+        assertTrue(balC1.getTotalValue().compareTo(BigDecimal.ZERO) >= 0);
+
+        var w2 = inventoryService.consumeStock(itemC.getId(), new BigDecimal("4"), "kg",
+                StockTransactionType.PRODUCTION_ISSUE, "TEST", itemC.getId(), "T-C3", LocalDate.now(), admin, "w2");
+        var w3 = inventoryService.consumeStock(itemC.getId(), new BigDecimal("5"), "kg",
+                StockTransactionType.PRODUCTION_ISSUE, "TEST", itemC.getId(), "T-C4", LocalDate.now(), admin, "w3");
+        var w4 = inventoryService.consumeStock(itemC.getId(), new BigDecimal("5"), "kg",
+                StockTransactionType.PRODUCTION_ISSUE, "TEST", itemC.getId(), "T-C5", LocalDate.now(), admin, "w4");
+
+        BigDecimal sumConsumed = w1.totalCost().add(w2.totalCost()).add(w3.totalCost()).add(w4.totalCost());
+        assertEquals(0, new BigDecimal("233.79").compareTo(sumConsumed));
+        StockBalance finalC = stockBalanceRepository.findById(itemC.getId()).orElseThrow();
+        assertEquals(0, BigDecimal.ZERO.compareTo(finalC.getQuantityOnHand()));
+        assertEquals(0, new BigDecimal("0.00").compareTo(finalC.getTotalValue()));
+
+        for (Long id : List.of(itemA.getId(), itemB.getId(), itemC.getId())) {
+            var row = inventoryService.reconcileStock().stream()
+                    .filter(r -> r.inventoryItemId().equals(id))
+                    .findFirst().orElseThrow();
+            assertTrue(row.reconciled(), "Reconciliation failed for item " + id);
+            assertEquals(0, BigDecimal.ZERO.compareTo(row.qtyDiscrepancy()));
+            assertEquals(0, BigDecimal.ZERO.compareTo(row.valueDiscrepancy()));
+        }
+    }
 }

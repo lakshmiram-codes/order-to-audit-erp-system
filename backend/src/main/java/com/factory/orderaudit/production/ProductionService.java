@@ -489,17 +489,32 @@ public class ProductionService {
                         currentUser,
                         "Additional material consumed in " + run.getRunNumber()
                 );
-                mi.setTotalCost(mi.getTotalCost().add(extraRes.totalCost()).setScale(2, RoundingMode.HALF_UP));
+                BigDecimal newTotalCost = mi.getTotalCost().add(extraRes.totalCost()).setScale(2, RoundingMode.HALF_UP);
+                BigDecimal totalConsumedBase = unitConversionService.convert(
+                        actual, mi.getUnitCode(), item.getUnitCode(), packetsPerCarton);
+                mi.setTotalCost(newTotalCost);
+                if (totalConsumedBase.compareTo(BigDecimal.ZERO) > 0) {
+                    mi.setUnitCost(newTotalCost.divide(totalConsumedBase, 4, RoundingMode.HALF_UP));
+                }
                 mi.setIssuedQty(actual);
             } else if (returned.compareTo(BigDecimal.ZERO) > 0) {
-                // Convert returned quantity to inventory base unit so base-unit cost matches quantity unit
+                // Convert returned quantity to inventory base unit and value proportionally against exact issued totalCost
+                BigDecimal issuedBaseQty = unitConversionService.convert(
+                        issued, mi.getUnitCode(), item.getUnitCode(), packetsPerCarton);
                 BigDecimal returnedBaseQty = unitConversionService.convert(
                         returned, mi.getUnitCode(), item.getUnitCode(), packetsPerCarton);
-                inventoryService.recordReceipt(
+                BigDecimal issuedCost = mi.getTotalCost().setScale(2, RoundingMode.HALF_UP);
+                BigDecimal returnTotalCost = returnedBaseQty.compareTo(issuedBaseQty) >= 0
+                        ? issuedCost
+                        : issuedCost.multiply(returnedBaseQty).divide(issuedBaseQty, 2, RoundingMode.HALF_UP);
+                if (returnTotalCost.compareTo(issuedCost) > 0) {
+                    returnTotalCost = issuedCost;
+                }
+                inventoryService.recordReceiptWithTotalCost(
                         item.getId(),
                         returnedBaseQty,
                         item.getUnitCode(),
-                        mi.getUnitCost(),
+                        returnTotalCost,
                         StockTransactionType.PRODUCTION_RETURN,
                         "PRODUCTION_RUN",
                         run.getId(),
@@ -508,9 +523,15 @@ public class ProductionService {
                         currentUser,
                         "Unused material returned from " + run.getRunNumber()
                 );
+                BigDecimal netConsumedCost = issuedCost.subtract(returnTotalCost)
+                        .max(BigDecimal.ZERO)
+                        .setScale(2, RoundingMode.HALF_UP);
+                mi.setTotalCost(netConsumedCost);
                 BigDecimal consumedBase = unitConversionService.convert(
                         actual, mi.getUnitCode(), item.getUnitCode(), packetsPerCarton);
-                mi.setTotalCost(consumedBase.multiply(mi.getUnitCost()).setScale(2, RoundingMode.HALF_UP));
+                if (consumedBase.compareTo(BigDecimal.ZERO) > 0) {
+                    mi.setUnitCost(netConsumedCost.divide(consumedBase, 4, RoundingMode.HALF_UP));
+                }
             }
             totalMaterialValuation = totalMaterialValuation.add(mi.getTotalCost());
         }
@@ -522,12 +543,11 @@ public class ProductionService {
                     .orElseThrow(() -> new ResourceNotFoundException(
                             "Finished goods inventory item missing for product: " + run.getProduct().getName()));
 
-            BigDecimal fgUnitCostSnapshot = totalMaterialValuation.divide(run.getActualGoodOutput(), 4, RoundingMode.HALF_UP);
-            inventoryService.recordReceipt(
+            inventoryService.recordReceiptWithTotalCost(
                     fgItem.getId(),
                     run.getActualGoodOutput(),
                     run.getProduct().getUnitCode(),
-                    fgUnitCostSnapshot,
+                    totalMaterialValuation,
                     StockTransactionType.PRODUCTION_OUTPUT,
                     "PRODUCTION_RUN",
                     run.getId(),
@@ -612,11 +632,11 @@ public class ProductionService {
                 InventoryItem item = mi.getInventoryItem();
                 BigDecimal issuedBaseQty = unitConversionService.convert(
                         mi.getIssuedQty(), mi.getUnitCode(), item.getUnitCode(), packetsPerCarton);
-                inventoryService.recordReceipt(
+                inventoryService.recordReceiptWithTotalCost(
                         item.getId(),
                         issuedBaseQty,
                         item.getUnitCode(),
-                        mi.getUnitCost(),
+                        mi.getTotalCost(),
                         StockTransactionType.STOCK_REVERSAL,
                         "PRODUCTION_RUN",
                         run.getId(),
