@@ -29,4 +29,10 @@ public class PaymentAllocation {
 
     @Column(name = "allocated_amount", nullable = false, precision = 14, scale = 2)
     private BigDecimal allocatedAmount;
+
+    @Column(nullable = false)
+    private boolean reversed = false;
+
+    @Column(name = "reversed_at")
+    private java.time.OffsetDateTime reversedAt;
 }

@@ -575,6 +575,7 @@ public class ProductionService {
         varianceService.applyAndCompute(run);
 
         ProductionRun saved = runRepository.save(run);
+        costingService.calculateOrUpdateForRun(saved);
         auditService.log("PRODUCTION_RUN", saved.getId(), "PRODUCTION_COMPLETED",
                 saved.getRunNumber() + " completed: good=" + saved.getActualGoodOutput()
                         + ", yieldVar=" + saved.getYieldVariancePct() + "%");
@@ -998,6 +999,10 @@ public class ProductionService {
         ProductionRun run = runRepository.findDetailedById(runId)
                 .orElseThrow(() -> new ResourceNotFoundException("Production run not found: " + runId));
 
+        if (costingService.isFinalized(run.getId())) {
+            throw new BusinessException("Cannot add expenses because costing for run " + run.getRunNumber() + " is FINALIZED and locked");
+        }
+
         String type = req.expenseType().trim().toUpperCase();
         if (!List.of("LABOUR", "GAS_POWER", "OTHER").contains(type)) {
             throw new BusinessException("Expense type must be LABOUR, GAS_POWER, or OTHER");
@@ -1012,7 +1017,7 @@ public class ProductionService {
         expenseRepository.save(exp);
         run.getExpenses().add(exp);
 
-        if (run.getStatus() == ProductionRunStatus.POSTED) {
+        if (run.getStatus() == ProductionRunStatus.POSTED || run.getStatus() == ProductionRunStatus.COMPLETED) {
             costingService.calculateOrUpdateForRun(run);
         }
 

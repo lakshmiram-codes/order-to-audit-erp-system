@@ -150,7 +150,8 @@ export default function InvoiceDetailsPage() {
               <StatusBadge status={invoice.fulfilmentStatus || (invoice.dispatched ? 'DISPATCHED' : 'PENDING_DISPATCH')} />
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
-              FY {invoice.financialYear} • Date: {invoice.invoiceDate} • Sales Order:{' '}
+              FY {invoice.financialYear} • Date: {invoice.invoiceDate}
+              {invoice.dueDate ? ` • Due: ${invoice.dueDate}` : ''} • Sales Order:{' '}
               <Link to={`/orders/${invoice.salesOrderId}`} className="text-blue-600 hover:underline font-mono">
                 {invoice.orderNumber}
               </Link>
@@ -368,6 +369,14 @@ export default function InvoiceDetailsPage() {
                     {cn.creditDate} • By {cn.createdByUsername || '-'}
                   </span>
                   <div className="text-slate-600 mt-0.5">Reason: {cn.reason}</div>
+                  {cn.taxableAmount !== undefined && (
+                    <div className="text-[11px] text-slate-500 mt-0.5">
+                      Taxable: {formatInr(cn.taxableAmount)} •{' '}
+                      {cn.interState
+                        ? `IGST: ${formatInr(cn.igstAmount || 0)}`
+                        : `CGST: ${formatInr(cn.cgstAmount || 0)} • SGST: ${formatInr(cn.sgstAmount || 0)}`}
+                    </div>
+                  )}
                 </div>
                 <div className="font-bold text-rose-700">{formatInr(cn.amount)}</div>
               </div>

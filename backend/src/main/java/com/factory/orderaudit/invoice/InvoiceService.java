@@ -62,11 +62,17 @@ public class InvoiceService {
 
         SalesOrder order = salesOrderRepository.findDetailedById(lockedOrder.getId()).orElse(lockedOrder);
         LocalDate invDate = req.invoiceDate() != null ? req.invoiceDate() : LocalDate.now();
+        Customer customer = order.getCustomer();
+        LocalDate dueDate = req.dueDate() != null
+                ? req.dueDate()
+                : calculateDueDate(invDate, customer.getPaymentTerms());
+        if (dueDate.isBefore(invDate)) {
+            throw new BusinessException("Invoice due date (" + dueDate + ") cannot be before invoice date (" + invDate + ")");
+        }
         String fy = resolveFinancialYear(invDate);
         long seq = invoiceSequenceService.nextSequence(fy);
         String invoiceNumber = String.format("INV/%s/%04d", fy, seq);
 
-        Customer customer = order.getCustomer();
         String sellerStateCode = gstCalculationService.requireFactoryStateCode();
         boolean interState = gstCalculationService.isInterState(customer);
 
@@ -74,6 +80,7 @@ public class InvoiceService {
         invoice.setInvoiceNumber(invoiceNumber);
         invoice.setFinancialYear(fy);
         invoice.setInvoiceDate(invDate);
+        invoice.setDueDate(dueDate);
         invoice.setSalesOrder(order);
         invoice.setCustomer(customer);
         invoice.setSellerName(appProperties.getFactory().getName());
@@ -188,12 +195,64 @@ public class InvoiceService {
         boolean hasConfirmedDispatch = dispatchRepository.existsByInvoiceIdAndStatus(
                 invoice.getId(), DispatchStatus.CONFIRMED);
 
+        BigDecimal cnAmount = req.amount().setScale(2, RoundingMode.HALF_UP);
+        List<CreditNote> existingNotes = creditNoteRepository.findByInvoiceIdOrderByCreditDateDescIdDesc(invoice.getId());
+        BigDecimal usedTaxable = existingNotes.stream().map(CreditNote::getTaxableAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal usedCgst = existingNotes.stream().map(CreditNote::getCgstAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal usedSgst = existingNotes.stream().map(CreditNote::getSgstAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal usedIgst = existingNotes.stream().map(CreditNote::getIgstAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
+
+        BigDecimal remTaxable = invoice.getTaxableTotal().subtract(usedTaxable).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal remCgst = invoice.getCgstTotal().subtract(usedCgst).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal remSgst = invoice.getSgstTotal().subtract(usedSgst).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal remIgst = invoice.getIgstTotal().subtract(usedIgst).max(BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP);
+
+        BigDecimal cnCgst;
+        BigDecimal cnSgst;
+        BigDecimal cnIgst;
+        BigDecimal cnTaxable;
+
+        if (cnAmount.compareTo(remainingCreditable) == 0) {
+            cnCgst = invoice.isInterState() ? BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP) : remCgst;
+            cnSgst = invoice.isInterState() ? BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP) : remSgst;
+            cnIgst = invoice.isInterState() ? remIgst : BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+            cnTaxable = cnAmount.subtract(cnCgst).subtract(cnSgst).subtract(cnIgst).setScale(2, RoundingMode.HALF_UP);
+        } else {
+            BigDecimal invGrand = invoice.getGrandTotal();
+            if (invoice.isInterState()) {
+                cnCgst = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+                cnSgst = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+                cnIgst = invGrand.compareTo(BigDecimal.ZERO) > 0
+                        ? invoice.getIgstTotal().multiply(cnAmount).divide(invGrand, 2, RoundingMode.HALF_UP).min(remIgst)
+                        : BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+            } else {
+                cnIgst = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+                cnCgst = invGrand.compareTo(BigDecimal.ZERO) > 0
+                        ? invoice.getCgstTotal().multiply(cnAmount).divide(invGrand, 2, RoundingMode.HALF_UP).min(remCgst)
+                        : BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+                cnSgst = invGrand.compareTo(BigDecimal.ZERO) > 0
+                        ? invoice.getSgstTotal().multiply(cnAmount).divide(invGrand, 2, RoundingMode.HALF_UP).min(remSgst)
+                        : BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+            }
+            cnTaxable = cnAmount.subtract(cnCgst).subtract(cnSgst).subtract(cnIgst).setScale(2, RoundingMode.HALF_UP);
+            if (cnTaxable.compareTo(remTaxable) > 0 && cnAmount.compareTo(remainingCreditable) < 0) {
+                cnTaxable = remTaxable;
+            }
+        }
+        if (cnTaxable.compareTo(BigDecimal.ZERO) < 0) {
+            throw new BusinessException("Credit note tax breakdown exceeds invoice taxable value");
+        }
+
         String cnNumber = "CN-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
         CreditNote cn = new CreditNote();
         cn.setCreditNoteNumber(cnNumber);
         cn.setInvoice(invoice);
         cn.setCreditDate(req.creditDate() != null ? req.creditDate() : LocalDate.now());
-        cn.setAmount(req.amount().setScale(2, RoundingMode.HALF_UP));
+        cn.setAmount(cnAmount);
+        cn.setTaxableAmount(cnTaxable);
+        cn.setCgstAmount(cnCgst);
+        cn.setSgstAmount(cnSgst);
+        cn.setIgstAmount(cnIgst);
         cn.setReason(req.reason().trim());
         cn.setCreatedBy(currentUser);
         creditNoteRepository.save(cn);
@@ -222,7 +281,12 @@ public class InvoiceService {
                 ? " [goods already dispatched; financial reversal only, stock unchanged]"
                 : " [pre-dispatch reversal]";
         auditService.log("INVOICE", saved.getId(), cancelled ? "INVOICE_CANCELLED" : "CREDIT_NOTE_CREATED",
-                cnNumber + " ₹" + cn.getAmount() + " against " + saved.getInvoiceNumber()
+                cnNumber + " ₹" + cn.getAmount()
+                        + " (Taxable ₹" + cnTaxable
+                        + (invoice.isInterState()
+                        ? ", IGST ₹" + cnIgst
+                        : ", CGST ₹" + cnCgst + ", SGST ₹" + cnSgst)
+                        + ") against " + saved.getInvoiceNumber()
                         + " by " + currentUser.getUsername() + dispatchNote + " reason: " + req.reason().trim());
         return toDto(saved);
     }
@@ -282,6 +346,27 @@ public class InvoiceService {
         }
     }
 
+    public static LocalDate calculateDueDate(LocalDate invoiceDate, String paymentTerms) {
+        if (invoiceDate == null) {
+            return null;
+        }
+        if (paymentTerms == null || paymentTerms.isBlank()) {
+            return invoiceDate.plusDays(30);
+        }
+        String normalized = paymentTerms.trim().toLowerCase();
+        if (normalized.contains("cash") || normalized.contains("immediate")
+                || normalized.contains("cod") || normalized.contains("advance")
+                || normalized.contains("receipt")) {
+            return invoiceDate;
+        }
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d+)").matcher(normalized);
+        if (m.find()) {
+            int days = Math.max(0, Integer.parseInt(m.group(1)));
+            return invoiceDate.plusDays(days);
+        }
+        return invoiceDate.plusDays(30);
+    }
+
     public String resolveFinancialYear(LocalDate date) {
         int year = date.getYear();
         int startYear = (date.getMonthValue() >= 4) ? year : year - 1;
@@ -325,6 +410,7 @@ public class InvoiceService {
                 inv.getInvoiceNumber(),
                 inv.getFinancialYear(),
                 inv.getInvoiceDate(),
+                inv.getDueDate() != null ? inv.getDueDate() : calculateDueDate(inv.getInvoiceDate(), inv.getCustomer().getPaymentTerms()),
                 inv.getSalesOrder().getId(),
                 inv.getSalesOrder().getOrderNumber(),
                 inv.getCustomer().getId(),

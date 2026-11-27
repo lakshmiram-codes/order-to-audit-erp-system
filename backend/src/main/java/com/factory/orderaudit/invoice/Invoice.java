@@ -34,6 +34,9 @@ public class Invoice {
     @Column(name = "invoice_date", nullable = false)
     private LocalDate invoiceDate;
 
+    @Column(name = "due_date")
+    private LocalDate dueDate;
+
     @OneToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "sales_order_id", nullable = false, unique = true)
     private SalesOrder salesOrder;

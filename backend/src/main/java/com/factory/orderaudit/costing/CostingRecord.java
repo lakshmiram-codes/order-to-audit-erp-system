@@ -1,6 +1,7 @@
 package com.factory.orderaudit.costing;
 
 import com.factory.orderaudit.production.ProductionRun;
+import com.factory.orderaudit.user.User;
 import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -65,8 +66,28 @@ public class CostingRecord {
     @Column(name = "allocation_rule", nullable = false, length = 255)
     private String allocationRule;
 
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 30)
+    private CostingStatus status = CostingStatus.PROVISIONAL;
+
+    @Column(name = "planned_production_cost", nullable = false, precision = 14, scale = 2)
+    private BigDecimal plannedProductionCost = BigDecimal.ZERO;
+
+    @Column(name = "cost_variance_amount", nullable = false, precision = 14, scale = 2)
+    private BigDecimal costVarianceAmount = BigDecimal.ZERO;
+
+    @Column(name = "cost_variance_pct", nullable = false, precision = 8, scale = 2)
+    private BigDecimal costVariancePct = BigDecimal.ZERO;
+
     @Column(name = "calculated_at", nullable = false)
     private OffsetDateTime calculatedAt = OffsetDateTime.now();
+
+    @Column(name = "finalized_at")
+    private OffsetDateTime finalizedAt;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "finalized_by")
+    private User finalizedBy;
 
     @OneToMany(mappedBy = "costingRecord", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<OverheadAllocation> overheadAllocations = new ArrayList<>();

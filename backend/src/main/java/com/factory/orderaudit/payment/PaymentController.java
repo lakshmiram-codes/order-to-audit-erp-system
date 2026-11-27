@@ -37,11 +37,29 @@ public class PaymentController {
         return ApiResponse.ok("Payment recorded and allocated", paymentService.recordPayment(request));
     }
 
+    @PostMapping("/{id}/reverse")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ApiResponse<PaymentDto> reverse(
+            @PathVariable Long id,
+            @Valid @RequestBody ReversePaymentRequest request
+    ) {
+        return ApiResponse.ok("Payment reversed safely", paymentService.reversePayment(id, request));
+    }
+
     @GetMapping("/receivables")
     @PreAuthorize("hasAnyRole('ADMIN','OWNER','ACCOUNTANT_AUDITOR')")
     public ApiResponse<List<CustomerReceivableDto>> receivables(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate asOfDate
     ) {
         return ApiResponse.ok(paymentService.getReceivablesAgeing(asOfDate));
+    }
+
+    @GetMapping("/receivables/invoices")
+    @PreAuthorize("hasAnyRole('ADMIN','OWNER','ACCOUNTANT_AUDITOR')")
+    public ApiResponse<List<InvoiceAgeingDto>> invoiceReceivables(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate asOfDate,
+            @RequestParam(required = false) Long customerId
+    ) {
+        return ApiResponse.ok(paymentService.getInvoiceReceivablesAgeing(asOfDate, customerId));
     }
 }

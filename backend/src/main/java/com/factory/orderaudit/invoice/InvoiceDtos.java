@@ -14,8 +14,13 @@ public class InvoiceDtos {
 
     public record CreateInvoiceRequest(
             @NotNull Long salesOrderId,
-            LocalDate invoiceDate
-    ) {}
+            LocalDate invoiceDate,
+            LocalDate dueDate
+    ) {
+        public CreateInvoiceRequest(Long salesOrderId, LocalDate invoiceDate) {
+            this(salesOrderId, invoiceDate, null);
+        }
+    }
 
     public record GenerateInvoiceDateRequest(
             LocalDate invoiceDate
@@ -57,7 +62,14 @@ public class InvoiceDtos {
             Long id,
             String creditNoteNumber,
             Long invoiceId,
+            String invoiceNumber,
+            String customerName,
+            boolean interState,
             LocalDate creditDate,
+            BigDecimal taxableAmount,
+            BigDecimal cgstAmount,
+            BigDecimal sgstAmount,
+            BigDecimal igstAmount,
             BigDecimal amount,
             String reason,
             String createdByUsername,
@@ -68,7 +80,16 @@ public class InvoiceDtos {
                     cn.getId(),
                     cn.getCreditNoteNumber(),
                     cn.getInvoice().getId(),
+                    cn.getInvoice().getInvoiceNumber(),
+                    cn.getInvoice().getCustomerName() != null
+                            ? cn.getInvoice().getCustomerName()
+                            : cn.getInvoice().getCustomer().getName(),
+                    cn.getInvoice().isInterState(),
                     cn.getCreditDate(),
+                    cn.getTaxableAmount(),
+                    cn.getCgstAmount(),
+                    cn.getSgstAmount(),
+                    cn.getIgstAmount(),
                     cn.getAmount(),
                     cn.getReason(),
                     cn.getCreatedBy() != null ? cn.getCreatedBy().getUsername() : null,
@@ -200,6 +221,7 @@ public class InvoiceDtos {
             String invoiceNumber,
             String financialYear,
             LocalDate invoiceDate,
+            LocalDate dueDate,
             Long salesOrderId,
             String orderNumber,
             Long customerId,

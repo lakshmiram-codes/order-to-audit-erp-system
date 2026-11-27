@@ -30,4 +30,16 @@ public class CostingController {
     public ApiResponse<CostingService.CostingDto> byRun(@PathVariable Long runId) {
         return ApiResponse.ok(costingService.getByRunId(runId));
     }
+
+    @PostMapping("/run/{runId}/recalculate")
+    @PreAuthorize("hasAnyRole('ADMIN','PRODUCTION_SUPERVISOR')")
+    public ApiResponse<CostingService.CostingDto> recalculate(@PathVariable Long runId) {
+        return ApiResponse.ok("Provisional costing recalculated", costingService.recalculateForRun(runId));
+    }
+
+    @PostMapping("/run/{runId}/finalize")
+    @PreAuthorize("hasAnyRole('ADMIN','PRODUCTION_SUPERVISOR')")
+    public ApiResponse<CostingService.CostingDto> finalizeCosting(@PathVariable Long runId) {
+        return ApiResponse.ok("Production costing finalized and locked", costingService.finalizeForRun(runId));
+    }
 }

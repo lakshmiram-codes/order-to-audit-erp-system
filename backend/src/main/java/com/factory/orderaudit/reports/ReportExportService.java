@@ -110,6 +110,12 @@ public class ReportExportService {
                 }
             }
             doc.add(table);
+            if (report.totals() != null && !report.totals().isEmpty()) {
+                doc.add(new Paragraph(" "));
+                StringBuilder sb = new StringBuilder("Summary Totals: ");
+                report.totals().forEach((k, v) -> sb.append(k).append("=").append(v).append("  "));
+                doc.add(new Paragraph(sb.toString(), headerFont));
+            }
             doc.close();
             return baos.toByteArray();
         } catch (Exception e) {

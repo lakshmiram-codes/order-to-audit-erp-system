@@ -41,9 +41,16 @@ public class ReportController {
     public ApiResponse<ReportTableDto> getReport(
             @PathVariable String reportKey,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+            @RequestParam(required = false) Long customerId,
+            @RequestParam(required = false) Long supplierId,
+            @RequestParam(required = false) Long productId,
+            @RequestParam(required = false) String month,
+            @RequestParam(required = false) String financialYear
     ) {
-        return ApiResponse.ok(reportService.generateReport(reportKey, fromDate, toDate));
+        return ApiResponse.ok(reportService.generateReport(
+                reportKey,
+                new ReportFilter(fromDate, toDate, customerId, supplierId, productId, month, financialYear)));
     }
 
     @GetMapping("/{reportKey}/export")
@@ -52,9 +59,16 @@ public class ReportController {
             @PathVariable String reportKey,
             @RequestParam(defaultValue = "csv") String format,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate fromDate,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate toDate,
+            @RequestParam(required = false) Long customerId,
+            @RequestParam(required = false) Long supplierId,
+            @RequestParam(required = false) Long productId,
+            @RequestParam(required = false) String month,
+            @RequestParam(required = false) String financialYear
     ) {
-        ReportTableDto report = reportService.generateReport(reportKey, fromDate, toDate);
+        ReportTableDto report = reportService.generateReport(
+                reportKey,
+                new ReportFilter(fromDate, toDate, customerId, supplierId, productId, month, financialYear));
         String fmt = format.trim().toLowerCase();
         return switch (fmt) {
             case "xlsx", "excel" -> ResponseEntity.ok()

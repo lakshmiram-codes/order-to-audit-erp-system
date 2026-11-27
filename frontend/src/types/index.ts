@@ -455,12 +455,16 @@ export interface CostingRecord {
   runNumber: string;
   productName: string;
   productionDate: string;
+  status: 'PROVISIONAL' | 'FINALIZED';
   rawMaterialCost: number;
   packagingCost: number;
   labourCost: number;
   gasPowerCost: number;
   otherOverheadCost: number;
+  plannedProductionCost: number;
   totalProductionCost: number;
+  costVarianceAmount: number;
+  costVariancePct: number;
   goodOutputQty: number;
   costPerPacket: number;
   sellingPricePerPacket: number;
@@ -468,6 +472,9 @@ export interface CostingRecord {
   estimatedMarginPct: number;
   valuationMethod: string;
   allocationRule: string;
+  calculatedAt?: string;
+  finalizedAt?: string;
+  finalizedByUsername?: string;
 }
 
 export interface ProductionRun {
@@ -645,7 +652,14 @@ export interface CreditNoteInfo {
   id: number;
   creditNoteNumber: string;
   invoiceId: number;
+  invoiceNumber?: string;
+  customerName?: string;
+  interState?: boolean;
   creditDate: string;
+  taxableAmount?: number;
+  cgstAmount?: number;
+  sgstAmount?: number;
+  igstAmount?: number;
   amount: number;
   reason: string;
   createdByUsername?: string;
@@ -657,6 +671,7 @@ export interface Invoice {
   invoiceNumber: string;
   financialYear: string;
   invoiceDate: string;
+  dueDate?: string;
   salesOrderId: number;
   orderNumber: string;
   customerId: number;
@@ -693,10 +708,22 @@ export interface Payment {
   customerName: string;
   paymentDate: string;
   amount: number;
+  unallocatedAmount?: number;
   paymentMode: string;
   referenceNumber?: string;
   notes?: string;
-  allocations: { invoiceId: number; invoiceNumber: string; allocatedAmount: number }[];
+  status: 'RECORDED' | 'REVERSED';
+  reversalReason?: string;
+  reversedAt?: string;
+  reversedByUsername?: string;
+  recordedByUsername?: string;
+  allocations: {
+    invoiceId: number;
+    invoiceNumber: string;
+    allocatedAmount: number;
+    reversed?: boolean;
+    reversedAt?: string;
+  }[];
 }
 
 export interface CustomerReceivable {
@@ -705,12 +732,43 @@ export interface CustomerReceivable {
   customerType: string;
   totalInvoiced: number;
   totalPaid: number;
+  totalReceipts: number;
+  unallocatedAdvance: number;
   totalCreditNotes: number;
   outstandingBalance: number;
+  netReceivable: number;
+  overdueBalance: number;
+  currentNotDue: number;
+  days1To30: number;
+  days31To60: number;
+  days61To90: number;
+  days90Plus: number;
   bucket0To30: number;
   bucket31To60: number;
   bucket61To90: number;
   bucket90Plus: number;
+}
+
+export interface InvoiceAgeing {
+  invoiceId: number;
+  invoiceNumber: string;
+  customerId: number;
+  customerName: string;
+  customerType: string;
+  invoiceDate: string;
+  dueDate: string;
+  grandTotal: number;
+  paidAmount: number;
+  creditNoteAmount: number;
+  outstandingAmount: number;
+  overdueDays: number;
+  ageingBucket: string;
+  currentNotDue: number;
+  days1To30: number;
+  days31To60: number;
+  days61To90: number;
+  days90Plus: number;
+  status: string;
 }
 
 export interface ReportTable {
@@ -726,14 +784,26 @@ export interface DashboardSummary {
   todaysOrders: number;
   pendingOrders: number;
   totalSales: number;
+  monthlySales: number;
   totalPurchases: number;
+  monthlyPurchases: number;
+  totalCollections: number;
+  monthlyCollections: number;
+  grossMargin: number;
+  grossMarginPct: number;
   rawMaterialStockValue: number;
   finishedGoodsPackets: number;
+  lowStockAlertCount: number;
   totalProductionRuns: number;
   yieldVarianceAlertCount: number;
   consumptionVarianceAlertCount: number;
+  finalizedCostingCount: number;
+  provisionalCostingCount: number;
+  avgCostVariancePct: number;
   latestCostPerPacket: number;
   outstandingReceivables: number;
+  overdueReceivables: number;
+  unallocatedAdvances: number;
   varianceAlerts: {
     productionRunId: number;
     runNumber: string;
@@ -753,6 +823,21 @@ export interface DashboardSummary {
     status: string;
   }[];
   salesTrend: { date: string; sales: number }[];
+  monthlySalesTrend: { month: string; sales: number; creditNotes: number; netSales: number }[];
+  monthlyCollectionTrend: { month: string; collections: number }[];
+  salesVsPurchases: { month: string; sales: number; purchases: number }[];
+  productWiseSales: { productName: string; quantity: number; netSales: number }[];
+  receivablesAgeing: { bucket: string; amount: number }[];
+  plannedVsActualProduction: {
+    runNumber: string;
+    productName: string;
+    plannedCost: number;
+    actualCost: number;
+    variancePct: number;
+    expectedQty: number;
+    actualGoodQty: number;
+  }[];
+  productionCostBreakdown: { category: string; amount: number }[];
   stockComposition: { type: string; value: number }[];
 }
 

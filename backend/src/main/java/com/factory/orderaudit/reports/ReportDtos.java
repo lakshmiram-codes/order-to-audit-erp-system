@@ -7,6 +7,16 @@ import java.util.Map;
 
 public class ReportDtos {
 
+    public record ReportFilter(
+            LocalDate fromDate,
+            LocalDate toDate,
+            Long customerId,
+            Long supplierId,
+            Long productId,
+            String month,
+            String financialYear
+    ) {}
+
     public record ReportTableDto(
             String reportKey,
             String title,
@@ -40,17 +50,36 @@ public class ReportDtos {
             long todaysOrders,
             long pendingOrders,
             BigDecimal totalSales,
+            BigDecimal monthlySales,
             BigDecimal totalPurchases,
+            BigDecimal monthlyPurchases,
+            BigDecimal totalCollections,
+            BigDecimal monthlyCollections,
+            BigDecimal grossMargin,
+            BigDecimal grossMarginPct,
             BigDecimal rawMaterialStockValue,
             BigDecimal finishedGoodsPackets,
+            long lowStockAlertCount,
             long totalProductionRuns,
             long yieldVarianceAlertCount,
             long consumptionVarianceAlertCount,
+            long finalizedCostingCount,
+            long provisionalCostingCount,
+            BigDecimal avgCostVariancePct,
             BigDecimal latestCostPerPacket,
             BigDecimal outstandingReceivables,
+            BigDecimal overdueReceivables,
+            BigDecimal unallocatedAdvances,
             List<VarianceAlertDto> varianceAlerts,
             List<RecentActivityDto> recentTransactions,
             List<Map<String, Object>> salesTrend,
+            List<Map<String, Object>> monthlySalesTrend,
+            List<Map<String, Object>> monthlyCollectionTrend,
+            List<Map<String, Object>> salesVsPurchases,
+            List<Map<String, Object>> productWiseSales,
+            List<Map<String, Object>> receivablesAgeing,
+            List<Map<String, Object>> plannedVsActualProduction,
+            List<Map<String, Object>> productionCostBreakdown,
             List<Map<String, Object>> stockComposition
     ) {}
 

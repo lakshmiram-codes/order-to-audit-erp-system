@@ -34,6 +34,18 @@ public class CreditNote {
     @Column(nullable = false, precision = 14, scale = 2)
     private BigDecimal amount;
 
+    @Column(name = "taxable_amount", nullable = false, precision = 14, scale = 2)
+    private BigDecimal taxableAmount = BigDecimal.ZERO;
+
+    @Column(name = "cgst_amount", nullable = false, precision = 14, scale = 2)
+    private BigDecimal cgstAmount = BigDecimal.ZERO;
+
+    @Column(name = "sgst_amount", nullable = false, precision = 14, scale = 2)
+    private BigDecimal sgstAmount = BigDecimal.ZERO;
+
+    @Column(name = "igst_amount", nullable = false, precision = 14, scale = 2)
+    private BigDecimal igstAmount = BigDecimal.ZERO;
+
     @Column(nullable = false, length = 500)
     private String reason;
 
