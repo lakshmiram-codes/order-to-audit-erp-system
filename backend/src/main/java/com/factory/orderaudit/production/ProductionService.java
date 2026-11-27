@@ -224,10 +224,17 @@ public class ProductionService {
                 : run.getProduct().getPacketsPerCarton();
 
         Set<Long> seen = new HashSet<>();
-        BigDecimal totalDamagedPkg = BigDecimal.ZERO;
-        BigDecimal totalRawWaste = BigDecimal.ZERO;
-        BigDecimal totalCartons = BigDecimal.ZERO;
+        record ValidatedActualLine(
+                MaterialIssue materialIssue,
+                BigDecimal effectiveConsumed,
+                BigDecimal wastage,
+                BigDecimal returned,
+                BigDecimal actualBaseQty,
+                String remarks
+        ) {}
+        List<ValidatedActualLine> validatedLines = new ArrayList<>();
 
+        // Pass 1: Validate every entry and completeness BEFORE mutating any entity
         for (MaterialActualItemRequest itemReq : req.items()) {
             if (!seen.add(itemReq.inventoryItemId())) {
                 throw new BusinessException("Duplicate material entry for inventory item ID: " + itemReq.inventoryItemId());
@@ -235,6 +242,10 @@ public class ProductionService {
             MaterialIssue mi = byItemId.get(itemReq.inventoryItemId());
             if (mi == null) {
                 throw new BusinessException("Material ID " + itemReq.inventoryItemId() + " is not in this run's BOM snapshot");
+            }
+            if (!mi.isConfirmed()) {
+                throw new BusinessException("Material has not been issued to this production run: "
+                        + mi.getInventoryItem().getName());
             }
 
             String entryUnit = (itemReq.unitCode() != null && !itemReq.unitCode().isBlank())
@@ -262,8 +273,8 @@ public class ProductionService {
             }
 
             // Reconcile actualConsumed + returned against issuedQty cleanly:
-            // - If returned > 0 and wastage > 0: either wastage is already part of actualConsumed (actualConsumed + returned == issuedQty AND wastage <= actualConsumed)
-            //   or separate (actualConsumed + wastage + returned == issuedQty -> normalized into totalConsumed = actualConsumed + wastage).
+            // - If wastage is part of actualConsumed: actualConsumed + returned == issuedQty AND wastage <= actualConsumed
+            // - If separate: actualConsumed + wastage + returned == issuedQty -> normalized into totalConsumed = actualConsumed + wastage
             BigDecimal effectiveConsumed = actualConsumed;
             BigDecimal issued = mi.getIssuedQty();
             if (actualConsumed.add(returned).compareTo(issued) == 0) {
@@ -275,7 +286,6 @@ public class ProductionService {
             } else if (actualConsumed.add(wastage).add(returned).compareTo(issued) == 0) {
                 effectiveConsumed = actualConsumed.add(wastage);
             } else if (actualConsumed.compareTo(issued) > 0 && returned.compareTo(BigDecimal.ZERO) == 0) {
-                // Over-consumption beyond planned issue requires wastage <= actualConsumed; extra stock deducted on completion
                 if (wastage.compareTo(actualConsumed) > 0) {
                     throw new BusinessException("Damaged/wasted quantity cannot exceed actual consumed quantity for "
                             + mi.getInventoryItem().getName());
@@ -289,23 +299,42 @@ public class ProductionService {
 
             BigDecimal actualBaseQty = unitConversionService.convert(
                     effectiveConsumed, mi.getUnitCode(), mi.getInventoryItem().getUnitCode(), packetsPerCarton);
+            String cleanRemarks = itemReq.remarks() != null
+                    ? (itemReq.remarks().isBlank() ? null : itemReq.remarks().trim())
+                    : mi.getRemarks();
 
-            mi.setActualConsumedQty(effectiveConsumed);
-            mi.setWastageQty(wastage);
-            mi.setReturnedQty(returned);
-            mi.setActualBaseQty(actualBaseQty);
-            if (itemReq.remarks() != null) {
-                mi.setRemarks(itemReq.remarks().isBlank() ? null : itemReq.remarks().trim());
-            }
+            validatedLines.add(new ValidatedActualLine(mi, effectiveConsumed, wastage, returned, actualBaseQty, cleanRemarks));
+        }
+
+        if (seen.size() != byItemId.size()) {
+            String missing = run.getMaterialIssues().stream()
+                    .filter(mi -> !seen.contains(mi.getInventoryItem().getId()))
+                    .map(mi -> mi.getInventoryItem().getName() + " (ID " + mi.getInventoryItem().getId() + ")")
+                    .collect(Collectors.joining(", "));
+            throw new BusinessException("Actuals must be submitted for every BOM material in the run; missing: " + missing);
+        }
+
+        // Pass 2: Apply mutations atomically after full validation
+        BigDecimal totalDamagedPkg = BigDecimal.ZERO;
+        BigDecimal totalRawWaste = BigDecimal.ZERO;
+        BigDecimal totalCartons = BigDecimal.ZERO;
+
+        for (ValidatedActualLine line : validatedLines) {
+            MaterialIssue mi = line.materialIssue();
+            mi.setActualConsumedQty(line.effectiveConsumed());
+            mi.setWastageQty(line.wastage());
+            mi.setReturnedQty(line.returned());
+            mi.setActualBaseQty(line.actualBaseQty());
+            mi.setRemarks(line.remarks());
 
             if (mi.getItemRole() == InventoryItemType.PACKAGING_MATERIAL) {
-                totalDamagedPkg = totalDamagedPkg.add(wastage);
+                totalDamagedPkg = totalDamagedPkg.add(line.wastage());
                 PackagingRule rule = findPackagingRule(run.getBom().getId(), mi.getInventoryItem().getId());
                 if (rule == PackagingRule.OUTER_CARTON) {
-                    totalCartons = totalCartons.add(effectiveConsumed);
+                    totalCartons = totalCartons.add(line.effectiveConsumed());
                 }
             } else {
-                totalRawWaste = totalRawWaste.add(wastage);
+                totalRawWaste = totalRawWaste.add(line.wastage());
             }
         }
 
@@ -431,9 +460,14 @@ public class ProductionService {
                 .sorted(Comparator.comparing(mi -> mi.getInventoryItem().getId()))
                 .toList();
 
+        Integer packetsPerCarton = run.getPackSize() != null
+                ? run.getPackSize().getPacketsPerCarton()
+                : run.getProduct().getPacketsPerCarton();
+
         BigDecimal totalMaterialValuation = BigDecimal.ZERO;
 
         for (MaterialIssue mi : sortedMaterials) {
+            InventoryItem item = mi.getInventoryItem();
             BigDecimal issued = mi.getIssuedQty();
             BigDecimal actual = mi.getActualConsumedQty();
             BigDecimal returned = mi.getReturnedQty();
@@ -444,7 +478,7 @@ public class ProductionService {
                         ? StockTransactionType.PACKAGING_CONSUMPTION
                         : StockTransactionType.PRODUCTION_ISSUE;
                 StockConsumptionResult extraRes = inventoryService.consumeStock(
-                        mi.getInventoryItem().getId(),
+                        item.getId(),
                         extraQty,
                         mi.getUnitCode(),
                         txType,
@@ -458,10 +492,13 @@ public class ProductionService {
                 mi.setTotalCost(mi.getTotalCost().add(extraRes.totalCost()).setScale(2, RoundingMode.HALF_UP));
                 mi.setIssuedQty(actual);
             } else if (returned.compareTo(BigDecimal.ZERO) > 0) {
+                // Convert returned quantity to inventory base unit so base-unit cost matches quantity unit
+                BigDecimal returnedBaseQty = unitConversionService.convert(
+                        returned, mi.getUnitCode(), item.getUnitCode(), packetsPerCarton);
                 inventoryService.recordReceipt(
-                        mi.getInventoryItem().getId(),
-                        returned,
-                        mi.getUnitCode(),
+                        item.getId(),
+                        returnedBaseQty,
+                        item.getUnitCode(),
                         mi.getUnitCost(),
                         StockTransactionType.PRODUCTION_RETURN,
                         "PRODUCTION_RUN",
@@ -471,9 +508,8 @@ public class ProductionService {
                         currentUser,
                         "Unused material returned from " + run.getRunNumber()
                 );
-                BigDecimal consumedBase = mi.getActualBaseQty().compareTo(BigDecimal.ZERO) > 0
-                        ? mi.getActualBaseQty()
-                        : actual;
+                BigDecimal consumedBase = unitConversionService.convert(
+                        actual, mi.getUnitCode(), item.getUnitCode(), packetsPerCarton);
                 mi.setTotalCost(consumedBase.multiply(mi.getUnitCost()).setScale(2, RoundingMode.HALF_UP));
             }
             totalMaterialValuation = totalMaterialValuation.add(mi.getTotalCost());
@@ -544,16 +580,42 @@ public class ProductionService {
                 : "Cancelled production run";
 
         if (run.getStatus() == ProductionRunStatus.IN_PROGRESS || run.getStatus() == ProductionRunStatus.MATERIALS_ISSUED) {
+            boolean hasRecordedActuals = run.isActualsRecorded()
+                    || run.getActualGoodOutput() != null
+                    || (run.getDamagedOutputQty() != null && run.getDamagedOutputQty().compareTo(BigDecimal.ZERO) > 0)
+                    || (run.getRawMaterialWastageQty() != null && run.getRawMaterialWastageQty().compareTo(BigDecimal.ZERO) > 0)
+                    || (run.getDamagedPackagingQty() != null && run.getDamagedPackagingQty().compareTo(BigDecimal.ZERO) > 0)
+                    || !outputRepository.findByProductionRunIdOrderByRecordedAtAscIdAsc(run.getId()).isEmpty()
+                    || run.getMaterialIssues().stream().anyMatch(mi ->
+                            mi.getActualConsumedQty().compareTo(BigDecimal.ZERO) > 0
+                            || mi.getWastageQty().compareTo(BigDecimal.ZERO) > 0
+                            || mi.getReturnedQty().compareTo(BigDecimal.ZERO) > 0);
+            if (hasRecordedActuals) {
+                throw new BusinessException("Started production run with recorded actual consumption, wastage, or output cannot be cancelled and reversed through ordinary cancellation ("
+                        + run.getRunNumber() + ")");
+            }
+            if (stockLedgerRepository.existsBySourceDocTypeAndSourceDocIdAndTransactionType(
+                    "PRODUCTION_RUN", run.getId(), StockTransactionType.STOCK_REVERSAL)) {
+                throw new BusinessException("Duplicate cancellation reversal detected for " + run.getRunNumber());
+            }
+
+            Integer packetsPerCarton = run.getPackSize() != null
+                    ? run.getPackSize().getPacketsPerCarton()
+                    : run.getProduct().getPacketsPerCarton();
+
             List<MaterialIssue> sortedIssued = run.getMaterialIssues().stream()
                     .filter(mi -> mi.isConfirmed() && mi.getIssuedQty().compareTo(BigDecimal.ZERO) > 0)
                     .sorted(Comparator.comparing(mi -> mi.getInventoryItem().getId()))
                     .toList();
 
             for (MaterialIssue mi : sortedIssued) {
+                InventoryItem item = mi.getInventoryItem();
+                BigDecimal issuedBaseQty = unitConversionService.convert(
+                        mi.getIssuedQty(), mi.getUnitCode(), item.getUnitCode(), packetsPerCarton);
                 inventoryService.recordReceipt(
-                        mi.getInventoryItem().getId(),
-                        mi.getIssuedQty(),
-                        mi.getUnitCode(),
+                        item.getId(),
+                        issuedBaseQty,
+                        item.getUnitCode(),
                         mi.getUnitCost(),
                         StockTransactionType.STOCK_REVERSAL,
                         "PRODUCTION_RUN",
@@ -607,6 +669,9 @@ public class ProductionService {
 
         if (locked.getStatus().isFinalized() || locked.getStatus() == ProductionRunStatus.CANCELLED) {
             throw new BusinessException("Cannot issue materials to a finalized or cancelled production run");
+        }
+        if (locked.getStatus() == ProductionRunStatus.IN_PROGRESS || locked.getStatus() == ProductionRunStatus.PLANNED) {
+            throw new BusinessException("Phase 7 production runs must use /start, /materials/actual, /output, and /complete rather than legacy issue-materials");
         }
 
         ProductionRun run = runRepository.findDetailedById(runId).orElse(locked);
@@ -695,6 +760,15 @@ public class ProductionService {
         }
         if (locked.getStatus() == ProductionRunStatus.CANCELLED) {
             throw new BusinessException("Cancelled production run cannot be posted: " + locked.getRunNumber());
+        }
+        if (locked.getStatus() == ProductionRunStatus.IN_PROGRESS
+                || locked.getStatus() == ProductionRunStatus.PLANNED
+                || locked.isActualsRecorded()) {
+            throw new BusinessException("Phase 7 production runs cannot bypass actuals and completion validation via legacy record-output; use /complete");
+        }
+        if (stockLedgerRepository.existsBySourceDocTypeAndSourceDocIdAndTransactionType(
+                "PRODUCTION_RUN", locked.getId(), StockTransactionType.PRODUCTION_OUTPUT)) {
+            throw new BusinessException("Duplicate production output detected for " + locked.getRunNumber());
         }
 
         ProductionRun run = runRepository.findDetailedById(runId).orElse(locked);
@@ -976,7 +1050,7 @@ public class ProductionService {
 
     private ProductionRunStatus resolveInitialStatus(CreateProductionRunRequest req) {
         if (req.initialStatus() == null) {
-            return ProductionRunStatus.DRAFT;
+            return req.plannedOutputQty() != null ? ProductionRunStatus.PLANNED : ProductionRunStatus.DRAFT;
         }
         if (req.initialStatus() != ProductionRunStatus.DRAFT && req.initialStatus() != ProductionRunStatus.PLANNED) {
             throw new BusinessException("New production run must start in DRAFT or PLANNED status");

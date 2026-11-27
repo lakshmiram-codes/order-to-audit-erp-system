@@ -26,28 +26,11 @@ public class ProductionVarianceService {
         boolean anyConsumptionAlert = false;
 
         for (MaterialIssue mi : run.getMaterialIssues()) {
-            BigDecimal actualUsed = mi.getActualConsumedQty().compareTo(BigDecimal.ZERO) > 0
-                    ? mi.getActualConsumedQty()
-                    : (mi.isConfirmed() ? mi.getIssuedQty() : BigDecimal.ZERO);
-
-            BigDecimal planned = mi.getPlannedQty();
-            if (!mi.isConfirmed() && !run.isActualsRecorded() && !run.getStatus().isFinalized()) {
-                mi.setVarianceQty(BigDecimal.ZERO.setScale(4, RoundingMode.HALF_UP));
-                mi.setVariancePct(BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP));
-                mi.setVarianceFlagged(false);
-                continue;
-            }
-
-            BigDecimal diff = actualUsed.subtract(planned).setScale(4, RoundingMode.HALF_UP);
-            BigDecimal pct = planned.compareTo(BigDecimal.ZERO) > 0
-                    ? diff.multiply(new BigDecimal("100")).divide(planned, 2, RoundingMode.HALF_UP)
-                    : BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
-            boolean flagged = planned.compareTo(BigDecimal.ZERO) > 0 && pct.abs().compareTo(tolerance) > 0;
-
-            mi.setVarianceQty(diff);
-            mi.setVariancePct(pct);
-            mi.setVarianceFlagged(flagged);
-            if (flagged) {
+            MeasuredMaterialVariance computed = computeLineVariance(run, mi, tolerance);
+            mi.setVarianceQty(computed.varianceQty());
+            mi.setVariancePct(computed.variancePct());
+            mi.setVarianceFlagged(computed.varianceStatus() == VarianceStatus.ABOVE_TOLERANCE);
+            if (mi.isVarianceFlagged()) {
                 anyConsumptionAlert = true;
             }
         }
@@ -94,34 +77,21 @@ public class ProductionVarianceService {
         }
 
         List<MaterialVarianceDto> materials = run.getMaterialIssues().stream().map(mi -> {
-            BigDecimal planned = mi.getPlannedQty();
-            BigDecimal actual = mi.getActualConsumedQty().compareTo(BigDecimal.ZERO) > 0 || run.isActualsRecorded()
-                    ? mi.getActualConsumedQty()
-                    : mi.getIssuedQty();
-            boolean hasMeasurement = run.getStatus().isFinalized() || run.isActualsRecorded() || mi.isConfirmed();
-
-            BigDecimal varQty = hasMeasurement ? actual.subtract(planned).setScale(4, RoundingMode.HALF_UP) : BigDecimal.ZERO;
-            BigDecimal varPct = (hasMeasurement && planned.compareTo(BigDecimal.ZERO) > 0)
-                    ? varQty.multiply(new BigDecimal("100")).divide(planned, 2, RoundingMode.HALF_UP)
-                    : BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
-            VarianceStatus matStatus = (!hasMeasurement || planned.compareTo(BigDecimal.ZERO) <= 0)
-                    ? VarianceStatus.NOT_APPLICABLE
-                    : (varPct.abs().compareTo(tolerance) > 0 ? VarianceStatus.ABOVE_TOLERANCE : VarianceStatus.WITHIN_TOLERANCE);
-
+            MeasuredMaterialVariance computed = computeLineVariance(run, mi, tolerance);
             return new MaterialVarianceDto(
                     mi.getInventoryItem().getId(),
                     mi.getInventoryItem().getCode(),
                     mi.getMaterialNameSnapshot() != null ? mi.getMaterialNameSnapshot() : mi.getInventoryItem().getName(),
                     mi.getItemRole(),
-                    planned,
+                    mi.getPlannedQty(),
                     mi.getIssuedQty(),
-                    actual,
+                    computed.actualConsumedQty(),
                     mi.getWastageQty(),
                     mi.getReturnedQty(),
                     mi.getUnitCode(),
-                    varQty,
-                    varPct,
-                    matStatus,
+                    computed.varianceQty(),
+                    computed.variancePct(),
+                    computed.varianceStatus(),
                     mi.getRemarks()
             );
         }).toList();
@@ -145,4 +115,48 @@ public class ProductionVarianceService {
                 materials
         );
     }
+
+    private MeasuredMaterialVariance computeLineVariance(ProductionRun run, MaterialIssue mi, BigDecimal tolerance) {
+        BigDecimal planned = mi.getPlannedQty();
+        boolean hasActuals = run.isActualsRecorded()
+                || run.getStatus().isFinalized()
+                || run.getStatus() == ProductionRunStatus.MATERIALS_ISSUED;
+
+        if (!hasActuals) {
+            return new MeasuredMaterialVariance(
+                    BigDecimal.ZERO.setScale(4, RoundingMode.HALF_UP),
+                    BigDecimal.ZERO.setScale(4, RoundingMode.HALF_UP),
+                    BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP),
+                    VarianceStatus.NOT_APPLICABLE
+            );
+        }
+
+        // Preserve legitimate zero consumption when actuals are explicitly recorded (or legacy MATERIALS_ISSUED uses issuedQty)
+        BigDecimal actualUsed = (run.isActualsRecorded() || run.getStatus().isFinalized())
+                ? mi.getActualConsumedQty()
+                : (mi.isConfirmed() ? mi.getIssuedQty() : BigDecimal.ZERO);
+
+        if (planned == null || planned.compareTo(BigDecimal.ZERO) <= 0) {
+            return new MeasuredMaterialVariance(
+                    actualUsed,
+                    BigDecimal.ZERO.setScale(4, RoundingMode.HALF_UP),
+                    BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP),
+                    VarianceStatus.NOT_APPLICABLE
+            );
+        }
+
+        BigDecimal diff = actualUsed.subtract(planned).setScale(4, RoundingMode.HALF_UP);
+        BigDecimal pct = diff.multiply(new BigDecimal("100")).divide(planned, 2, RoundingMode.HALF_UP);
+        VarianceStatus status = pct.abs().compareTo(tolerance) > 0
+                ? VarianceStatus.ABOVE_TOLERANCE
+                : VarianceStatus.WITHIN_TOLERANCE;
+        return new MeasuredMaterialVariance(actualUsed, diff, pct, status);
+    }
+
+    private record MeasuredMaterialVariance(
+            BigDecimal actualConsumedQty,
+            BigDecimal varianceQty,
+            BigDecimal variancePct,
+            VarianceStatus varianceStatus
+    ) {}
 }

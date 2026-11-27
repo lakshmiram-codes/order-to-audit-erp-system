@@ -4,6 +4,8 @@ import com.factory.orderaudit.audit.AuditLog;
 import com.factory.orderaudit.audit.AuditLogRepository;
 import com.factory.orderaudit.inventory.*;
 import com.factory.orderaudit.production.ProductionDtos.CompleteProductionRequest;
+import com.factory.orderaudit.production.ProductionRun;
+import com.factory.orderaudit.production.ProductionRunRepository;
 import com.factory.orderaudit.production.ProductionService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -43,6 +45,9 @@ class ProductionManagementIntegrationTest extends AbstractIntegrationTest {
 
     @Autowired
     private ProductionService productionService;
+
+    @Autowired
+    private ProductionRunRepository productionRunRepository;
 
     @Autowired
     private AuditLogRepository auditLogRepository;
@@ -662,6 +667,257 @@ class ProductionManagementIntegrationTest extends AbstractIntegrationTest {
             mockMvc.perform(post("/api/production/" + runId + "/cancel").header("Authorization", "Bearer " + tok))
                     .andExpect(status().isForbidden());
         }
+    }
+
+    @Test
+    void enforcesCompleteActualsSafeCancellationUnitCostPrecisionLegacyGuardAndZeroVariance() throws Exception {
+        String adminToken = login("admin");
+        String supervisorToken = login("supervisor");
+        String auditorToken = login("auditor");
+        String suffix = UUID.randomUUID().toString().substring(0, 6).toUpperCase();
+
+        JsonNode prod = createProduct(adminToken, "AUD-P7-" + suffix, "Audit P7 " + suffix);
+        long prodId = prod.path("id").asLong();
+        long packId = prod.path("packSizes").get(0).path("id").asLong();
+
+        // Inventory base units: kg (₹42/kg), litre (₹140/L), piece (₹2.50/pc)
+        long flourKgId = createMaterialWithOpening(adminToken, "RM-AKG-" + suffix, "Audit Flour " + suffix, "RAW_MATERIAL", "kg", 10, 42);
+        long oilLitreId = createMaterialWithOpening(adminToken, "RM-ALTR-" + suffix, "Audit Oil " + suffix, "RAW_MATERIAL", "litre", 5, 140);
+        long pouchPcId = createMaterialWithOpening(adminToken, "PKG-APC-" + suffix, "Audit Pouch " + suffix, "PACKAGING_MATERIAL", "piece", 200, 2.5);
+
+        // BOM uses sub-units g and ml alongside base unit piece to test Fix 3 return & reversal valuation:
+        // Planned: 1000 g Flour (1 kg), 500 ml Oil (0.5 L), 100 piece Pouches
+        long bomId = objectMapper.readTree(mockMvc.perform(post("/api/boms")
+                        .header("Authorization", "Bearer " + supervisorToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "productId", prodId, "packSizeId", packId, "expectedOutputQty", 100, "activateImmediately", true,
+                                "items", List.of(
+                                        Map.of("inventoryItemId", flourKgId, "standardQty", 1000, "unitCode", "g", "packagingRule", "BOM_PROPORTIONAL"),
+                                        Map.of("inventoryItemId", oilLitreId, "standardQty", 500, "unitCode", "ml", "packagingRule", "BOM_PROPORTIONAL"),
+                                        Map.of("inventoryItemId", pouchPcId, "standardQty", 100, "unitCode", "piece", "packagingRule", "UNIT_PACK")
+                                )
+                        ))))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString())
+                .path("data").path("id").asLong();
+
+        // -----------------------------------------------------------------
+        // FIX 4 & FIX 2 PART A: PLANNED run -> legacy routes blocked; start & cancel before actuals preserves ₹ exactness
+        // -----------------------------------------------------------------
+        long cancelRunId = createPlannedRun(supervisorToken, prodId, packId, bomId, 100);
+
+        // PLANNED run cannot be bypassed via legacy issue-materials on either /api/production or /api/production-runs
+        mockMvc.perform(post("/api/production-runs/" + cancelRunId + "/issue-materials")
+                        .header("Authorization", "Bearer " + supervisorToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("items", List.of(
+                                Map.of("inventoryItemId", flourKgId, "issuedQty", 1, "unitCode", "kg")
+                        )))))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(post("/api/production/" + cancelRunId + "/issue-materials")
+                        .header("Authorization", "Bearer " + supervisorToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("items", List.of(
+                                Map.of("inventoryItemId", flourKgId, "issuedQty", 1, "unitCode", "kg")
+                        )))))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(post("/api/production/" + cancelRunId + "/start")
+                        .header("Authorization", "Bearer " + supervisorToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("IN_PROGRESS"));
+
+        // IN_PROGRESS run blocked on legacy record-output on both /api/production and /api/production-runs
+        mockMvc.perform(post("/api/production-runs/" + cancelRunId + "/record-output")
+                        .header("Authorization", "Bearer " + supervisorToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"goodOutputQty\":100}"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(post("/api/production/" + cancelRunId + "/record-output")
+                        .header("Authorization", "Bearer " + supervisorToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"goodOutputQty\":100}"))
+                .andExpect(status().isBadRequest());
+
+        // FIX 5: Before actuals recorded -> variance MUST be NOT_APPLICABLE and stored flags false
+        mockMvc.perform(get("/api/production/" + cancelRunId + "/variance")
+                        .header("Authorization", "Bearer " + auditorToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.consumptionAlert").value(false))
+                .andExpect(jsonPath("$.data.materials[0].varianceStatus").value("NOT_APPLICABLE"));
+
+        // Cancel BEFORE actuals/output -> full reversal in normalized base units & base unit costs!
+        // Flour: issued 1000 g (1 kg @ ₹42) -> reversed +1 kg (+₹42) => 10 kg, ₹420.00!
+        // Oil: issued 500 ml (0.5 L @ ₹140) -> reversed +0.5 L (+₹70) => 5 L, ₹700.00!
+        mockMvc.perform(post("/api/production/" + cancelRunId + "/cancel")
+                        .header("Authorization", "Bearer " + supervisorToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"Cancelled before actuals\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("CANCELLED"));
+
+        // Duplicate cancellation rejected
+        mockMvc.perform(post("/api/production/" + cancelRunId + "/cancel")
+                        .header("Authorization", "Bearer " + supervisorToken))
+                .andExpect(status().isBadRequest());
+
+        StockBalance balFlourAfterCancel = stockBalanceRepository.findById(flourKgId).orElseThrow();
+        StockBalance balOilAfterCancel = stockBalanceRepository.findById(oilLitreId).orElseThrow();
+        assertEquals(0, new BigDecimal("10.0000").compareTo(balFlourAfterCancel.getQuantityOnHand()));
+        assertEquals(0, new BigDecimal("420.00").compareTo(balFlourAfterCancel.getTotalValue()));
+        assertEquals(0, new BigDecimal("5.0000").compareTo(balOilAfterCancel.getQuantityOnHand()));
+        assertEquals(0, new BigDecimal("700.00").compareTo(balOilAfterCancel.getTotalValue()));
+
+        // -----------------------------------------------------------------
+        // FIX 1, FIX 2 PART B, FIX 3, FIX 5: Run 2 -> actuals completeness, zero-consumption, g/ml return cost, safe cancel guard
+        // -----------------------------------------------------------------
+        long run2Id = createPlannedRun(supervisorToken, prodId, packId, bomId, 100);
+        mockMvc.perform(post("/api/production/" + run2Id + "/start")
+                        .header("Authorization", "Bearer " + supervisorToken))
+                .andExpect(status().isOk());
+
+        // FIX 1: Missing one BOM component -> 400 and actualsRecorded MUST stay false
+        mockMvc.perform(put("/api/production/" + run2Id + "/materials/actual")
+                        .header("Authorization", "Bearer " + supervisorToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("items", List.of(
+                                Map.of("inventoryItemId", flourKgId, "actualConsumedQty", 1000, "returnedQty", 0, "unitCode", "g"),
+                                Map.of("inventoryItemId", oilLitreId, "actualConsumedQty", 500, "returnedQty", 0, "unitCode", "ml")
+                        )))))
+                .andExpect(status().isBadRequest());
+        assertFalse(productionRunRepository.findById(run2Id).orElseThrow().isActualsRecorded());
+
+        // FIX 1: Duplicate component -> 400 and actualsRecorded stays false
+        mockMvc.perform(put("/api/production/" + run2Id + "/materials/actual")
+                        .header("Authorization", "Bearer " + supervisorToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("items", List.of(
+                                Map.of("inventoryItemId", flourKgId, "actualConsumedQty", 1000, "returnedQty", 0, "unitCode", "g"),
+                                Map.of("inventoryItemId", flourKgId, "actualConsumedQty", 0, "returnedQty", 1000, "unitCode", "g"),
+                                Map.of("inventoryItemId", oilLitreId, "actualConsumedQty", 500, "returnedQty", 0, "unitCode", "ml")
+                        )))))
+                .andExpect(status().isBadRequest());
+        assertFalse(productionRunRepository.findById(run2Id).orElseThrow().isActualsRecorded());
+
+        // FIX 1: Unknown component -> 400 and actualsRecorded stays false
+        mockMvc.perform(put("/api/production/" + run2Id + "/materials/actual")
+                        .header("Authorization", "Bearer " + supervisorToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("items", List.of(
+                                Map.of("inventoryItemId", flourKgId, "actualConsumedQty", 1000, "returnedQty", 0, "unitCode", "g"),
+                                Map.of("inventoryItemId", oilLitreId, "actualConsumedQty", 500, "returnedQty", 0, "unitCode", "ml"),
+                                Map.of("inventoryItemId", 999999L, "actualConsumedQty", 100, "returnedQty", 0, "unitCode", "piece")
+                        )))))
+                .andExpect(status().isBadRequest());
+        assertFalse(productionRunRepository.findById(run2Id).orElseThrow().isActualsRecorded());
+
+        // FIX 1 & FIX 3 & FIX 5: Complete entries with:
+        // - Flour: consumed 500 g, returned 500 g (@ ₹42/kg => return value MUST be ₹21.00, NOT ₹21,000!)
+        // - Oil: ZERO actual consumption (0 ml consumed, 500 ml returned @ ₹140/L => return value ₹70.00!) -> MUST stay 0 and variance = -100%!
+        // - Pouches: consumed 80 piece, returned 20 piece (@ ₹2.50/pc => return value ₹50.00!)
+        mockMvc.perform(put("/api/production/" + run2Id + "/materials/actual")
+                        .header("Authorization", "Bearer " + supervisorToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("items", List.of(
+                                Map.of("inventoryItemId", flourKgId, "actualConsumedQty", 500, "wastageQty", 0, "returnedQty", 500, "unitCode", "g"),
+                                Map.of("inventoryItemId", oilLitreId, "actualConsumedQty", 0, "wastageQty", 0, "returnedQty", 500, "unitCode", "ml"),
+                                Map.of("inventoryItemId", pouchPcId, "actualConsumedQty", 80, "wastageQty", 0, "returnedQty", 20, "unitCode", "piece")
+                        )))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.actualsRecorded").value(true));
+
+        // FIX 5: Zero actual consumption stays 0; stored variance & variance API match 100%
+        JsonNode run2Var = objectMapper.readTree(mockMvc.perform(get("/api/production/" + run2Id + "/variance")
+                        .header("Authorization", "Bearer " + auditorToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.consumptionAlert").value(true))
+                .andReturn().getResponse().getContentAsString()).path("data");
+
+        ProductionRun run2Entity = productionRunRepository.findDetailedById(run2Id).orElseThrow();
+        assertTrue(run2Entity.isConsumptionAlert());
+        Map<Long, JsonNode> apiMatMap = new HashMap<>();
+        for (JsonNode n : run2Var.path("materials")) {
+            apiMatMap.put(n.path("inventoryItemId").asLong(), n);
+        }
+        for (var mi : run2Entity.getMaterialIssues()) {
+            JsonNode apiLine = apiMatMap.get(mi.getInventoryItem().getId());
+            assertEquals(0, mi.getVarianceQty().compareTo(new BigDecimal(apiLine.path("varianceQty").asText())));
+            assertEquals(0, mi.getVariancePct().compareTo(new BigDecimal(apiLine.path("variancePct").asText())));
+            assertEquals(mi.isVarianceFlagged(), "ABOVE_TOLERANCE".equals(apiLine.path("varianceStatus").asText()));
+        }
+        // Explicitly assert Oil zero consumption: actual=0, varPct=-100.00, ABOVE_TOLERANCE
+        assertEquals(0, BigDecimal.ZERO.compareTo(new BigDecimal(apiMatMap.get(oilLitreId).path("actualConsumedQty").asText())));
+        assertEquals(0, new BigDecimal("-100.00").compareTo(new BigDecimal(apiMatMap.get(oilLitreId).path("variancePct").asText())));
+        assertEquals("ABOVE_TOLERANCE", apiMatMap.get(oilLitreId).path("varianceStatus").asText());
+
+        // FIX 2: Cancel AFTER actuals recorded MUST be rejected
+        mockMvc.perform(post("/api/production/" + run2Id + "/cancel")
+                        .header("Authorization", "Bearer " + supervisorToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"reason\":\"Should fail after actuals\"}"))
+                .andExpect(status().isBadRequest());
+
+        // Record output & complete Run 2 cleanly
+        mockMvc.perform(put("/api/production/" + run2Id + "/output")
+                        .header("Authorization", "Bearer " + supervisorToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"goodOutputQty\":80,\"rejectedOutputQty\":0}"))
+                .andExpect(status().isOk());
+
+        // FIX 2: Cancel AFTER output recorded (even before completion) MUST also be rejected
+        mockMvc.perform(post("/api/production/" + run2Id + "/cancel")
+                        .header("Authorization", "Bearer " + supervisorToken))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(post("/api/production/" + run2Id + "/complete")
+                        .header("Authorization", "Bearer " + supervisorToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("COMPLETED"));
+
+        // FIX 4: Completed Phase 7 run cannot be posted again via legacy route (no duplicate FG receipt)
+        mockMvc.perform(post("/api/production-runs/" + run2Id + "/record-output")
+                        .header("Authorization", "Bearer " + supervisorToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"goodOutputQty\":80}"))
+                .andExpect(status().isBadRequest());
+
+        // FIX 3 EXACT VALUATION CHECKS:
+        // Flour: started 10 kg (₹420), consumed 500 g (0.5 kg = ₹21), returned 500 g (0.5 kg = ₹21) => 9.5000 kg, ₹399.00!
+        StockBalance balFlour = stockBalanceRepository.findById(flourKgId).orElseThrow();
+        assertEquals(0, new BigDecimal("9.5000").compareTo(balFlour.getQuantityOnHand()));
+        assertEquals(0, new BigDecimal("399.00").compareTo(balFlour.getTotalValue()));
+
+        // Oil: started 5 L (₹700), issued 0.5 L, zero consumed & returned 500 ml (0.5 L = ₹70) => 5.0000 L, ₹700.00!
+        StockBalance balOil = stockBalanceRepository.findById(oilLitreId).orElseThrow();
+        assertEquals(0, new BigDecimal("5.0000").compareTo(balOil.getQuantityOnHand()));
+        assertEquals(0, new BigDecimal("700.00").compareTo(balOil.getTotalValue()));
+
+        // Pouches (base unit): started 200 pc (₹500), consumed 80 pc, returned 20 pc => 120.0000 pc, ₹300.00!
+        StockBalance balPouch = stockBalanceRepository.findById(pouchPcId).orElseThrow();
+        assertEquals(0, new BigDecimal("120.0000").compareTo(balPouch.getQuantityOnHand()));
+        assertEquals(0, new BigDecimal("300.00").compareTo(balPouch.getTotalValue()));
+
+        // Zero reconciliation discrepancies across all three items
+        for (long checkId : List.of(flourKgId, oilLitreId, pouchPcId)) {
+            var rec = inventoryService.reconcileStock().stream()
+                    .filter(r -> r.inventoryItemId().equals(checkId))
+                    .findFirst().orElseThrow();
+            assertTrue(rec.reconciled(), "Stock balance vs ledger discrepancy for item " + checkId);
+        }
+
+        // FIX 2 PART C: Dedicated test for cancel rejected after output WITHOUT calling actuals first
+        long run3Id = createPlannedRun(supervisorToken, prodId, packId, bomId, 100);
+        mockMvc.perform(post("/api/production/" + run3Id + "/start")
+                        .header("Authorization", "Bearer " + supervisorToken))
+                .andExpect(status().isOk());
+        mockMvc.perform(put("/api/production/" + run3Id + "/output")
+                        .header("Authorization", "Bearer " + supervisorToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"goodOutputQty\":50,\"rejectedOutputQty\":0}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/production/" + run3Id + "/cancel")
+                        .header("Authorization", "Bearer " + supervisorToken))
+                .andExpect(status().isBadRequest());
     }
 
     private long createPlannedRun(String token, long prodId, long packId, long bomId, double qty) throws Exception {
