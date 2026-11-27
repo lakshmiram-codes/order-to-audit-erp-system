@@ -7,7 +7,11 @@ import AccessDeniedPage from './pages/AccessDeniedPage';
 import DashboardPage from './features/dashboard/DashboardPage';
 import SalesmanNewOrderPage from './features/orders/SalesmanNewOrderPage';
 import OrdersPage from './features/orders/OrdersPage';
+import OrderDetailsPage from './features/orders/OrderDetailsPage';
 import InvoicesDispatchPage from './features/invoices/InvoicesDispatchPage';
+import InvoiceDetailsPage from './features/invoices/InvoiceDetailsPage';
+import DispatchesPage from './features/dispatches/DispatchesPage';
+import DispatchDetailsPage from './features/dispatches/DispatchDetailsPage';
 import PaymentsPage from './features/payments/PaymentsPage';
 import InventoryPage from './features/inventory/InventoryPage';
 import InventoryItemDetailsPage from './features/inventory/InventoryItemDetailsPage';
@@ -64,10 +68,42 @@ export default function App() {
               }
             />
             <Route
+              path="orders/:id"
+              element={
+                <ProtectedRoute allowedRoles={['SALESMAN', 'ADMIN', 'OWNER', 'ACCOUNTANT_AUDITOR']}>
+                  <OrderDetailsPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
               path="invoices"
               element={
                 <ProtectedRoute allowedRoles={['ADMIN', 'ACCOUNTANT_AUDITOR', 'OWNER', 'SALESMAN']}>
                   <InvoicesDispatchPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="invoices/:id"
+              element={
+                <ProtectedRoute allowedRoles={['ADMIN', 'ACCOUNTANT_AUDITOR', 'OWNER', 'SALESMAN']}>
+                  <InvoiceDetailsPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="dispatches"
+              element={
+                <ProtectedRoute allowedRoles={['ADMIN', 'ACCOUNTANT_AUDITOR', 'OWNER', 'SALESMAN']}>
+                  <DispatchesPage />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="dispatches/:id"
+              element={
+                <ProtectedRoute allowedRoles={['ADMIN', 'ACCOUNTANT_AUDITOR', 'OWNER', 'SALESMAN']}>
+                  <DispatchDetailsPage />
                 </ProtectedRoute>
               }
             />

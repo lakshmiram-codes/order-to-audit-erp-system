@@ -1,15 +1,16 @@
 import React, { useEffect, useState } from 'react';
-import { Check, X, Edit3, FileText, AlertTriangle } from 'lucide-react';
+import { Check, X, Edit3, FileText, AlertTriangle, Eye, Plus, Send } from 'lucide-react';
 import { api, extractErrorMessage } from '../../api/client';
 import { ApiResponse, SalesOrder } from '../../types';
 import { useAuth } from '../../contexts/AuthContext';
 import { AlertBanner, formatInr, formatQty, LoadingSpinner, StatusBadge } from '../../components/ui';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 
 export default function OrdersPage() {
   const { hasRole } = useAuth();
   const navigate = useNavigate();
   const isAdmin = hasRole('ADMIN');
+  const canCreate = hasRole('SALESMAN', 'ADMIN');
 
   const [orders, setOrders] = useState<SalesOrder[]>([]);
   const [statusFilter, setStatusFilter] = useState('');
@@ -19,7 +20,11 @@ export default function OrdersPage() {
 
   // Edit modal state for Admin before approval
   const [editingOrder, setEditingOrder] = useState<SalesOrder | null>(null);
-  const [editItems, setEditItems] = useState<{ productId: number; productName: string; quantity: number; unitPriceOverride: number }[]>([]);
+  const [editItems, setEditItems] = useState<{ productId: number; packSizeId?: number; productName: string; quantity: number; unitPriceOverride: number }[]>([]);
+
+  // Reject modal state
+  const [rejectOrder, setRejectOrder] = useState<SalesOrder | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
 
   const loadOrders = async () => {
     setLoading(true);
@@ -51,12 +56,26 @@ export default function OrdersPage() {
     }
   };
 
-  const handleReject = async (orderId: number) => {
-    const reason = window.prompt('Enter rejection reason:');
-    if (!reason) return;
+  const handleSubmitDraft = async (orderId: number) => {
+    setError(null);
+    setSuccess(null);
+    try {
+      await api.post(`/orders/${orderId}/submit`);
+      setSuccess('Draft order submitted for ADMIN approval.');
+      loadOrders();
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    }
+  };
+
+  const confirmReject = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!rejectOrder || !rejectReason.trim()) return;
     setError(null);
     try {
-      await api.post(`/orders/${orderId}/reject`, { reason });
+      await api.post(`/orders/${rejectOrder.id}/reject`, { reason: rejectReason.trim() });
+      setRejectOrder(null);
+      setRejectReason('');
       setSuccess('Order rejected.');
       loadOrders();
     } catch (err) {
@@ -67,10 +86,10 @@ export default function OrdersPage() {
   const handleGenerateInvoice = async (orderId: number) => {
     setError(null);
     try {
-      const res = await api.post<ApiResponse<{ invoiceNumber: string }>>('/invoices', { salesOrderId: orderId });
+      const res = await api.post<ApiResponse<{ id: number; invoiceNumber: string }>>('/invoices', { salesOrderId: orderId });
       setSuccess(`GST Invoice ${res.data.data.invoiceNumber} generated!`);
       loadOrders();
-      setTimeout(() => navigate('/invoices'), 800);
+      setTimeout(() => navigate(`/invoices/${res.data.data.id}`), 700);
     } catch (err) {
       setError(extractErrorMessage(err));
     }
@@ -81,6 +100,7 @@ export default function OrdersPage() {
     setEditItems(
       order.items.map((i) => ({
         productId: i.productId,
+        packSizeId: i.packSizeId,
         productName: i.productName,
         quantity: i.quantity,
         unitPriceOverride: i.unitPrice,
@@ -96,6 +116,7 @@ export default function OrdersPage() {
         notes: editingOrder.notes,
         items: editItems.map((i) => ({
           productId: i.productId,
+          packSizeId: i.packSizeId,
           quantity: Number(i.quantity),
           unitPriceOverride: Number(i.unitPriceOverride),
         })),
@@ -119,18 +140,31 @@ export default function OrdersPage() {
             {isAdmin ? 'Review incoming salesman orders, check finished stock, approve & generate GST invoices' : 'Track your submitted field orders'}
           </p>
         </div>
-        <select
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-          className="px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
-        >
-          <option value="">All Statuses</option>
-          <option value="SUBMITTED">SUBMITTED</option>
-          <option value="APPROVED">APPROVED</option>
-          <option value="INVOICED">INVOICED</option>
-          <option value="DISPATCHED">DISPATCHED</option>
-          <option value="REJECTED">REJECTED</option>
-        </select>
+        <div className="flex items-center gap-2">
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
+          >
+            <option value="">All Statuses</option>
+            <option value="DRAFT">DRAFT</option>
+            <option value="SUBMITTED">SUBMITTED</option>
+            <option value="APPROVED">APPROVED</option>
+            <option value="INVOICED">INVOICED</option>
+            <option value="PARTIALLY_DISPATCHED">PARTIALLY_DISPATCHED</option>
+            <option value="DISPATCHED">DISPATCHED</option>
+            <option value="REJECTED">REJECTED</option>
+            <option value="CANCELLED">CANCELLED</option>
+          </select>
+          {canCreate && (
+            <Link
+              to="/orders/new"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold"
+            >
+              <Plus className="w-4 h-4" /> New Order
+            </Link>
+          )}
+        </div>
       </div>
 
       {error && <AlertBanner type="error" message={error} onDismiss={() => setError(null)} />}
@@ -147,14 +181,16 @@ export default function OrdersPage() {
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <div className="flex items-center gap-2.5">
-                    <span className="font-bold text-slate-900">{order.orderNumber}</span>
+                    <Link to={`/orders/${order.id}`} className="font-bold text-blue-700 hover:underline font-mono">
+                      {order.orderNumber}
+                    </Link>
                     <StatusBadge status={order.status} />
                     <span className="text-xs px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-medium">
                       {order.applicableGstType}
                     </span>
                   </div>
                   <div className="text-sm text-slate-600 mt-1">
-                    <span className="font-semibold text-slate-800">{order.customerName}</span> ({order.customerState}) â€¢ By {order.salesmanName} â€¢ {order.orderDate}
+                    <span className="font-semibold text-slate-800">{order.customerName}</span> ({order.customerState}) • By {order.salesmanName} • {order.orderDate}
                   </div>
                 </div>
                 <div className="text-right">
@@ -221,52 +257,106 @@ export default function OrdersPage() {
                 </div>
               )}
 
-              {isAdmin && (
-                <div className="flex flex-wrap gap-2 pt-1">
-                  {order.status === 'SUBMITTED' && (
-                    <>
-                      <button
-                        onClick={() => openEdit(order)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-medium"
-                      >
-                        <Edit3 className="w-3.5 h-3.5" /> Edit Qty / Price
-                      </button>
-                      <button
-                        onClick={() => handleApprove(order.id, false)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
-                      >
-                        <Check className="w-3.5 h-3.5" /> Approve Order
-                      </button>
-                      {!order.stockSufficient && (
+              <div className="flex flex-wrap gap-2 pt-1">
+                <Link
+                  to={`/orders/${order.id}`}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-medium"
+                >
+                  <Eye className="w-3.5 h-3.5" /> View Details
+                </Link>
+                {canCreate && order.status === 'DRAFT' && (
+                  <button
+                    onClick={() => handleSubmitDraft(order.id)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold"
+                  >
+                    <Send className="w-3.5 h-3.5" /> Submit Draft
+                  </button>
+                )}
+                {isAdmin && (
+                  <>
+                    {order.status === 'SUBMITTED' && (
+                      <>
                         <button
-                          onClick={() => handleApprove(order.id, true)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold"
+                          onClick={() => openEdit(order)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50 text-xs font-medium"
                         >
-                          Approve as Backorder (Invoice Only)
+                          <Edit3 className="w-3.5 h-3.5" /> Edit Qty / Price
                         </button>
-                      )}
+                        <button
+                          onClick={() => handleApprove(order.id, false)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
+                        >
+                          <Check className="w-3.5 h-3.5" /> Approve Order
+                        </button>
+                        {!order.stockSufficient && (
+                          <button
+                            onClick={() => handleApprove(order.id, true)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold"
+                          >
+                            Approve as Backorder (Invoice Only)
+                          </button>
+                        )}
+                        <button
+                          onClick={() => {
+                            setRejectOrder(order);
+                            setRejectReason('');
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold"
+                        >
+                          <X className="w-3.5 h-3.5" /> Reject
+                        </button>
+                      </>
+                    )}
+                    {order.status === 'APPROVED' && (
                       <button
-                        onClick={() => handleReject(order.id)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold"
+                        onClick={() => handleGenerateInvoice(order.id)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold"
                       >
-                        <X className="w-3.5 h-3.5" /> Reject
+                        <FileText className="w-3.5 h-3.5" /> Generate GST Invoice ({order.applicableGstType})
                       </button>
-                    </>
-                  )}
-                  {order.status === 'APPROVED' && (
-                    <button
-                      onClick={() => handleGenerateInvoice(order.id)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold"
-                    >
-                      <FileText className="w-3.5 h-3.5" /> Generate GST Invoice ({order.applicableGstType})
-                    </button>
-                  )}
-                </div>
-              )}
+                    )}
+                  </>
+                )}
+              </div>
             </div>
           ))
         )}
       </div>
+
+      {/* Reject Modal */}
+      {rejectOrder && (
+        <div className="fixed inset-0 z-50 bg-slate-500/40 flex items-center justify-center p-4">
+          <form onSubmit={confirmReject} className="bg-white rounded-lg max-w-md w-full p-5 space-y-4 border border-slate-200 shadow-md">
+            <h3 className="font-bold text-slate-900">Reject Order {rejectOrder.orderNumber}</h3>
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Mandatory Rejection Reason</label>
+              <textarea
+                required
+                rows={3}
+                value={rejectReason}
+                onChange={(e) => setRejectReason(e.target.value)}
+                placeholder="Enter rejection reason..."
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setRejectOrder(null)}
+                className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs font-medium"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-semibold"
+              >
+                Confirm Reject
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* Edit Modal */}
       {editingOrder && (

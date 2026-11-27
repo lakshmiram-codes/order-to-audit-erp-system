@@ -511,12 +511,31 @@ export interface ProductionRun {
 
 export interface StockCheck {
   productId: number;
+  packSizeId?: number;
   productName: string;
   requestedQty: number;
   availableQty: number;
   shortageQty: number;
   sufficient: boolean;
 }
+
+export interface OrderAvailability {
+  orderId: number;
+  orderNumber: string;
+  status: SalesOrderStatus;
+  allSufficient: boolean;
+  items: StockCheck[];
+}
+
+export type SalesOrderStatus =
+  | 'DRAFT'
+  | 'SUBMITTED'
+  | 'APPROVED'
+  | 'REJECTED'
+  | 'INVOICED'
+  | 'PARTIALLY_DISPATCHED'
+  | 'DISPATCHED'
+  | 'CANCELLED';
 
 export interface SalesOrderItem {
   id: number;
@@ -528,8 +547,11 @@ export interface SalesOrderItem {
   hsnCode: string;
   gstRate: number;
   quantity: number;
+  dispatchedQuantity?: number;
+  remainingQuantity?: number;
   unitCode: string;
   unitPrice: number;
+  discountAmount?: number;
   lineSubtotal: number;
 }
 
@@ -544,7 +566,8 @@ export interface SalesOrder {
   salesmanId: number;
   salesmanName: string;
   orderDate: string;
-  status: 'SUBMITTED' | 'APPROVED' | 'REJECTED' | 'INVOICED' | 'DISPATCHED';
+  requestedDeliveryDate?: string;
+  status: SalesOrderStatus;
   subtotal: number;
   estimatedTax: number;
   estimatedTotal: number;
@@ -553,12 +576,21 @@ export interface SalesOrder {
   stockChecks: StockCheck[];
   rejectionReason?: string;
   notes?: string;
+  approvedByName?: string;
+  approvedAt?: string;
+  submittedAt?: string;
+  rejectedAt?: string;
+  createdAt?: string;
+  updatedAt?: string;
   items: SalesOrderItem[];
 }
 
 export interface InvoiceItem {
   id: number;
+  salesOrderItemId?: number;
   productId: number;
+  packSizeId?: number;
+  packLabel?: string;
   hsnCode: string;
   description: string;
   quantity: number;
@@ -572,13 +604,52 @@ export interface InvoiceItem {
   lineTotal: number;
 }
 
+export interface DispatchItemInfo {
+  id: number;
+  salesOrderItemId: number;
+  invoiceItemId?: number;
+  productId: number;
+  productSku: string;
+  productName: string;
+  packSizeId?: number;
+  packLabel?: string;
+  quantity: number;
+  unitCode: string;
+  orderedQuantity: number;
+  remainingQuantity: number;
+  stockLedgerId?: number;
+}
+
 export interface DispatchInfo {
   id: number;
   dispatchNumber: string;
+  status: 'DRAFT' | 'CONFIRMED';
+  salesOrderId: number;
+  orderNumber: string;
+  invoiceId: number;
+  invoiceNumber: string;
+  customerId: number;
+  customerName: string;
   dispatchDate: string;
   vehicleNumber?: string;
   transporterName?: string;
   remarks?: string;
+  dispatchedByName?: string;
+  confirmedByName?: string;
+  confirmedAt?: string;
+  createdAt?: string;
+  items: DispatchItemInfo[];
+}
+
+export interface CreditNoteInfo {
+  id: number;
+  creditNoteNumber: string;
+  invoiceId: number;
+  creditDate: string;
+  amount: number;
+  reason: string;
+  createdByUsername?: string;
+  createdAt?: string;
 }
 
 export interface Invoice {
@@ -590,7 +661,10 @@ export interface Invoice {
   orderNumber: string;
   customerId: number;
   customerName: string;
+  customerBillingAddress?: string;
   customerGstin?: string;
+  sellerName?: string;
+  sellerAddress?: string;
   sellerGstin: string;
   sellerState: string;
   placeOfSupply: string;
@@ -603,9 +677,12 @@ export interface Invoice {
   allocatedAmount: number;
   creditNoteAmount: number;
   outstandingAmount: number;
+  termsAndConditions?: string;
   status: 'POSTED' | 'PARTIALLY_PAID' | 'PAID' | 'CANCELLED';
+  fulfilmentStatus?: 'PENDING_DISPATCH' | 'PARTIALLY_DISPATCHED' | 'DISPATCHED' | 'CANCELLED';
   dispatched: boolean;
   dispatch?: DispatchInfo;
+  dispatches?: DispatchInfo[];
   items: InvoiceItem[];
 }
 

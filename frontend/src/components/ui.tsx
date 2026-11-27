@@ -19,9 +19,9 @@ export function formatQty(val?: number | null): string {
 export function StatusBadge({ status }: { status: string }) {
   const s = (status || '').toUpperCase();
   let cls = 'bg-slate-100 text-slate-700 border-slate-200';
-  if (['POSTED', 'DISPATCHED', 'PAID', 'RECEIVED', 'APPROVED', 'OK'].includes(s)) {
+  if (['POSTED', 'DISPATCHED', 'PAID', 'RECEIVED', 'APPROVED', 'CONFIRMED', 'OK'].includes(s)) {
     cls = 'bg-emerald-50 text-emerald-700 border-emerald-200';
-  } else if (['SUBMITTED', 'MATERIALS_ISSUED', 'PARTIALLY_PAID', 'CREATED', 'DRAFT'].includes(s)) {
+  } else if (['SUBMITTED', 'MATERIALS_ISSUED', 'PARTIALLY_PAID', 'PARTIALLY_DISPATCHED', 'INVOICED', 'CREATED', 'DRAFT'].includes(s)) {
     cls = 'bg-blue-50 text-blue-700 border-blue-200';
   } else if (['REJECTED', 'CANCELLED', 'FLAGGED', 'LOW'].includes(s)) {
     cls = 'bg-rose-50 text-rose-700 border-rose-200';

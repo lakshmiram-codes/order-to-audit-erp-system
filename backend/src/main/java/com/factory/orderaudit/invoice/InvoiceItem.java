@@ -32,6 +32,12 @@ public class InvoiceItem {
     @JoinColumn(name = "pack_size_id")
     private ProductPackSize packSize;
 
+    @Column(name = "sales_order_item_id")
+    private Long salesOrderItemId;
+
+    @Column(name = "pack_label", length = 60)
+    private String packLabel;
+
     @Column(name = "hsn_code", nullable = false, length = 20)
     private String hsnCode;
 

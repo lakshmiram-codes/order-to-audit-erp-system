@@ -22,9 +22,10 @@ export default function SalesmanNewOrderPage() {
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [customerId, setCustomerId] = useState<number | ''>('');
+  const [requestedDeliveryDate, setRequestedDeliveryDate] = useState('');
   const [notes, setNotes] = useState('');
   const [lines, setLines] = useState<OrderLineInput[]>([{ productId: 0, quantity: 1 }]);
-  const [resolvedPrices, setResolvedPrices] = useState<Record<number, number>>({});
+  const [resolvedPrices, setResolvedPrices] = useState<Record<string, number>>({});
   const [pendingOffline, setPendingOffline] = useState<OfflineOrderPayload[]>([]);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -36,19 +37,22 @@ export default function SalesmanNewOrderPage() {
     setLoading(true);
     try {
       const [custRes, prodRes, offline] = await Promise.all([
-        api.get<ApiResponse<Customer[]>>('/customers'),
-        api.get<ApiResponse<Product[]>>('/products'),
+        api.get<ApiResponse<Customer[]>>('/customers', { params: { active: true } }),
+        api.get<ApiResponse<Product[]>>('/products', { params: { activeOnly: true } }),
         getPendingOfflineOrders(),
       ]);
-      setCustomers(custRes.data.data);
-      setProducts(prodRes.data.data);
+      const activeCustomers = custRes.data.data.filter((c) => c.active);
+      const activeFinishedProducts = prodRes.data.data.filter((p) => p.active && p.productType === 'FINISHED_GOOD');
+      setCustomers(activeCustomers);
+      setProducts(activeFinishedProducts);
       setPendingOffline(offline);
-      if (custRes.data.data.length > 0 && customerId === '') {
-        setCustomerId(custRes.data.data[0].id);
+      if (activeCustomers.length > 0 && customerId === '') {
+        setCustomerId(activeCustomers[0].id);
       }
-      if (prodRes.data.data.length > 0) {
-        const firstProd = prodRes.data.data[0];
-        setLines([{ productId: firstProd.id, packSizeId: firstProd.packSizes?.[0]?.id, quantity: 1 }]);
+      if (activeFinishedProducts.length > 0) {
+        const firstProd = activeFinishedProducts[0];
+        const activePacks = firstProd.packSizes?.filter((ps) => ps.active) ?? [];
+        setLines([{ productId: firstProd.id, packSizeId: activePacks[0]?.id, quantity: 1 }]);
       }
     } catch (err) {
       setError(extractErrorMessage(err));
@@ -65,13 +69,15 @@ export default function SalesmanNewOrderPage() {
     if (!customerId) return;
     lines.forEach(async (line) => {
       if (line.productId > 0) {
+        const priceKey = `${customerId}-${line.productId}-${line.packSizeId ?? 'base'}`;
         try {
           const res = await api.get<ApiResponse<{ unitPrice: number }>>(
-            `/customers/${customerId}/price/${line.productId}`
+            `/customers/${customerId}/price/${line.productId}`,
+            { params: line.packSizeId ? { packSizeId: line.packSizeId } : undefined }
           );
-          setResolvedPrices((prev) => ({ ...prev, [line.productId]: res.data.data.unitPrice }));
+          setResolvedPrices((prev) => ({ ...prev, [priceKey]: res.data.data.unitPrice }));
         } catch {
-          // fallback to base price
+          // fallback to pack/base price
         }
       }
     });
@@ -127,10 +133,8 @@ export default function SalesmanNewOrderPage() {
   const getUnitPrice = (line: OrderLineInput) => {
     const prod = products.find((p) => p.id === line.productId);
     const pack = getPackSize(line.productId, line.packSizeId);
-    if (pack && prod && pack.sellingPrice !== prod.baseSellingPrice) {
-      return pack.sellingPrice;
-    }
-    if (resolvedPrices[line.productId] !== undefined) return resolvedPrices[line.productId];
+    const priceKey = `${customerId}-${line.productId}-${line.packSizeId ?? 'base'}`;
+    if (resolvedPrices[priceKey] !== undefined) return resolvedPrices[priceKey];
     return pack?.sellingPrice ?? prod?.baseSellingPrice ?? 0;
   };
 
@@ -141,8 +145,7 @@ export default function SalesmanNewOrderPage() {
     return acc + ((Number(l.quantity) || 0) * getUnitPrice(l) * rate) / 100;
   }, 0);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitOrder = async (submitImmediately: boolean) => {
     setError(null);
     setSuccess(null);
     if (!customerId) {
@@ -181,24 +184,36 @@ export default function SalesmanNewOrderPage() {
     }
 
     try {
-      const res = await api.post<ApiResponse<{ orderNumber: string }>>('/orders', {
+      const res = await api.post<ApiResponse<{ id: number; orderNumber: string; status: string }>>('/orders', {
         customerId: Number(customerId),
+        requestedDeliveryDate: requestedDeliveryDate || undefined,
         notes,
         idempotencyKey,
+        submitImmediately,
         items: validLines.map((l) => ({
           productId: l.productId,
           packSizeId: l.packSizeId,
           quantity: Number(l.quantity),
         })),
       });
-      setSuccess(`Order ${res.data.data.orderNumber} submitted straight to factory!`);
+      setSuccess(
+        submitImmediately
+          ? `Order ${res.data.data.orderNumber} submitted to factory!`
+          : `Order ${res.data.data.orderNumber} saved as DRAFT.`
+      );
       setNotes('');
-      setTimeout(() => navigate('/orders'), 900);
+      setRequestedDeliveryDate('');
+      setTimeout(() => navigate(`/orders/${res.data.data.id}`), 750);
     } catch (err) {
       setError(extractErrorMessage(err));
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitOrder(true);
   };
 
   if (loading) return <LoadingSpinner />;
@@ -313,7 +328,7 @@ export default function SalesmanNewOrderPage() {
                       }}
                       className="w-40 px-2.5 py-2 border border-slate-300 rounded-lg text-sm bg-white"
                     >
-                      {prod.packSizes.map((ps) => (
+                      {prod.packSizes.filter((ps) => ps.active).map((ps) => (
                         <option key={ps.id} value={ps.id}>
                           {ps.packLabel} ({formatInr(ps.sellingPrice)} • {formatQty(ps.availableStock)} avail)
                         </option>
@@ -360,14 +375,25 @@ export default function SalesmanNewOrderPage() {
           })}
         </div>
 
-        <div>
-          <label className="block text-xs font-semibold uppercase text-slate-600 mb-1">Notes (Optional)</label>
-          <input
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-            placeholder="Delivery preference or scheme note"
-            className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
-          />
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label className="block text-xs font-semibold uppercase text-slate-600 mb-1">Requested Delivery Date</label>
+            <input
+              type="date"
+              value={requestedDeliveryDate}
+              onChange={(e) => setRequestedDeliveryDate(e.target.value)}
+              className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm bg-white"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold uppercase text-slate-600 mb-1">Remarks / Notes (Optional)</label>
+            <input
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="Delivery preference or scheme note"
+              className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm"
+            />
+          </div>
         </div>
 
         <div className="bg-slate-50 border border-slate-200 text-slate-900 rounded-lg p-4 space-y-1.5 text-sm">
@@ -385,14 +411,26 @@ export default function SalesmanNewOrderPage() {
           </div>
         </div>
 
-        <button
-          type="submit"
-          disabled={submitting}
-          className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 text-white font-semibold rounded-lg text-sm flex items-center justify-center gap-2"
-        >
-          <Check className="w-4 h-4" />
-          {submitting ? 'Submitting Order...' : navigator.onLine ? 'Submit Order to Factory' : 'Save Order Offline'}
-        </button>
+        <div className="flex flex-col sm:flex-row gap-2.5">
+          {navigator.onLine && (
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => submitOrder(false)}
+              className="sm:w-44 py-2.5 px-4 bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 font-semibold rounded-lg text-sm"
+            >
+              Save as Draft
+            </button>
+          )}
+          <button
+            type="submit"
+            disabled={submitting}
+            className="flex-1 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 text-white font-semibold rounded-lg text-sm flex items-center justify-center gap-2"
+          >
+            <Check className="w-4 h-4" />
+            {submitting ? 'Submitting Order...' : navigator.onLine ? 'Submit Order to Factory' : 'Save Order Offline'}
+          </button>
+        </div>
       </form>
     </div>
   );

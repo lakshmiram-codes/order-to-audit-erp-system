@@ -28,18 +28,39 @@ public class SalesDtos {
     public record CreateOrderRequest(
             @NotNull Long customerId,
             LocalDate orderDate,
+            LocalDate requestedDeliveryDate,
             String notes,
             String idempotencyKey,
+            Boolean submitImmediately,
             @NotEmpty @Valid List<OrderItemRequest> items
-    ) {}
+    ) {
+        public CreateOrderRequest(
+                Long customerId,
+                LocalDate orderDate,
+                String notes,
+                String idempotencyKey,
+                List<OrderItemRequest> items
+        ) {
+            this(customerId, orderDate, null, notes, idempotencyKey, true, items);
+        }
+    }
 
     public record UpdateOrderRequest(
             String notes,
+            LocalDate requestedDeliveryDate,
             @NotEmpty @Valid List<OrderItemRequest> items
-    ) {}
+    ) {
+        public UpdateOrderRequest(String notes, List<OrderItemRequest> items) {
+            this(notes, null, items);
+        }
+    }
 
     public record RejectOrderRequest(
             @NotBlank String reason
+    ) {}
+
+    public record CancelOrderRequest(
+            String reason
     ) {}
 
     public record StockCheckDto(
@@ -52,6 +73,14 @@ public class SalesDtos {
             boolean sufficient
     ) {}
 
+    public record OrderAvailabilityDto(
+            Long orderId,
+            String orderNumber,
+            OrderStatus status,
+            boolean allSufficient,
+            List<StockCheckDto> items
+    ) {}
+
     public record SalesOrderItemDto(
             Long id,
             Long productId,
@@ -62,8 +91,11 @@ public class SalesDtos {
             String hsnCode,
             BigDecimal gstRate,
             BigDecimal quantity,
+            BigDecimal dispatchedQuantity,
+            BigDecimal remainingQuantity,
             String unitCode,
             BigDecimal unitPrice,
+            BigDecimal discountAmount,
             BigDecimal lineSubtotal
     ) {
         public static SalesOrderItemDto from(SalesOrderItem item) {
@@ -75,10 +107,13 @@ public class SalesDtos {
                     item.getProduct().getSku(),
                     item.getProduct().getName(),
                     item.getProduct().getHsnCode(),
-                    item.getProduct().getGstRate(),
+                    item.getGstRate() != null ? item.getGstRate() : item.getProduct().getGstRate(),
                     item.getQuantity(),
+                    item.getDispatchedQuantity(),
+                    item.getRemainingQuantity(),
                     item.getUnitCode(),
                     item.getUnitPrice(),
+                    item.getDiscountAmount(),
                     item.getLineSubtotal()
             );
         }
@@ -95,6 +130,7 @@ public class SalesDtos {
             Long salesmanId,
             String salesmanName,
             LocalDate orderDate,
+            LocalDate requestedDeliveryDate,
             OrderStatus status,
             BigDecimal subtotal,
             BigDecimal estimatedTax,
@@ -104,7 +140,12 @@ public class SalesDtos {
             List<StockCheckDto> stockChecks,
             String rejectionReason,
             String notes,
+            String approvedByName,
+            OffsetDateTime approvedAt,
+            OffsetDateTime submittedAt,
+            OffsetDateTime rejectedAt,
             OffsetDateTime createdAt,
+            OffsetDateTime updatedAt,
             List<SalesOrderItemDto> items
     ) {}
 }

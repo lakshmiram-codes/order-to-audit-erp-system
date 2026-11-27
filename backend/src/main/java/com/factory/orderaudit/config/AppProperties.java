@@ -42,6 +42,7 @@ public class AppProperties {
         private String state = "Tamil Nadu";
         private String stateCode = "33";
         private String address = "Plot 14, SIDCO Industrial Estate, Tiruchirappalli, Tamil Nadu - 620015";
+        private String termsAndConditions = "1. Demo GST Tax Invoice for internal ERP audit workflow.\n2. Goods once dispatched are subject to Tiruchirappalli jurisdiction.";
         private BigDecimal varianceTolerancePct = new BigDecimal("3.00");
     }
 

@@ -45,14 +45,32 @@ public class Invoice {
     @Column(name = "seller_gstin", nullable = false, length = 20)
     private String sellerGstin;
 
+    @Column(name = "seller_name", length = 150)
+    private String sellerName;
+
+    @Column(name = "seller_address", length = 500)
+    private String sellerAddress;
+
     @Column(name = "seller_state", nullable = false, length = 80)
     private String sellerState;
 
     @Column(name = "seller_state_code", nullable = false, length = 10)
     private String sellerStateCode;
 
+    @Column(name = "customer_name", length = 150)
+    private String customerName;
+
+    @Column(name = "customer_billing_address", columnDefinition = "TEXT")
+    private String customerBillingAddress;
+
     @Column(name = "customer_gstin", length = 20)
     private String customerGstin;
+
+    @Column(name = "terms_and_conditions", length = 500)
+    private String termsAndConditions;
+
+    @Column(name = "fulfilment_status", nullable = false, length = 30)
+    private String fulfilmentStatus = "PENDING_DISPATCH";
 
     @Column(name = "place_of_supply", nullable = false, length = 80)
     private String placeOfSupply;

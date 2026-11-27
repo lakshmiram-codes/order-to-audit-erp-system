@@ -38,12 +38,26 @@ public class SalesOrderItem {
     @Column(nullable = false, precision = 14, scale = 4)
     private BigDecimal quantity;
 
+    @Column(name = "dispatched_quantity", nullable = false, precision = 14, scale = 4)
+    private BigDecimal dispatchedQuantity = BigDecimal.ZERO;
+
     @Column(name = "unit_code", nullable = false, length = 20)
     private String unitCode;
 
     @Column(name = "unit_price", nullable = false, precision = 14, scale = 2)
     private BigDecimal unitPrice;
 
+    @Column(name = "discount_amount", nullable = false, precision = 14, scale = 2)
+    private BigDecimal discountAmount = BigDecimal.ZERO;
+
+    @Column(name = "gst_rate", precision = 5, scale = 2)
+    private BigDecimal gstRate;
+
     @Column(name = "line_subtotal", nullable = false, precision = 14, scale = 2)
     private BigDecimal lineSubtotal;
+
+    public BigDecimal getRemainingQuantity() {
+        BigDecimal d = dispatchedQuantity != null ? dispatchedQuantity : BigDecimal.ZERO;
+        return quantity.subtract(d).max(BigDecimal.ZERO);
+    }
 }

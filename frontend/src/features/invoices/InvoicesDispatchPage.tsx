@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Download, Truck, Ban, Share2 } from 'lucide-react';
+import { Download, Truck, Ban, Share2, Eye } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { api, extractErrorMessage } from '../../api/client';
 import { ApiResponse, Invoice } from '../../types';
 import { useAuth } from '../../contexts/AuthContext';
@@ -103,12 +104,18 @@ export default function InvoicesDispatchPage() {
             <div key={inv.id} className="bg-white rounded-lg border border-slate-200 shadow-sm p-5 space-y-3">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <div className="flex items-center gap-2.5">
-                    <span className="font-bold text-slate-900 font-mono">{inv.invoiceNumber}</span>
+                  <div className="flex items-center gap-2.5 flex-wrap">
+                    <Link to={`/invoices/${inv.id}`} className="font-bold text-blue-700 hover:underline font-mono">
+                      {inv.invoiceNumber}
+                    </Link>
                     <StatusBadge status={inv.status} />
                     {inv.dispatched ? (
                       <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-medium">
                         Dispatched ({inv.dispatch?.dispatchNumber})
+                      </span>
+                    ) : inv.fulfilmentStatus === 'PARTIALLY_DISPATCHED' ? (
+                      <span className="px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 text-xs font-medium">
+                        Partially Dispatched
                       </span>
                     ) : (
                       <span className="px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-xs font-medium">
@@ -117,7 +124,10 @@ export default function InvoicesDispatchPage() {
                     )}
                   </div>
                   <div className="text-xs text-slate-600 mt-1">
-                    {inv.customerName} â€¢ Place of Supply: <strong>{inv.placeOfSupply}</strong> ({inv.interState ? 'IGST' : 'CGST + SGST'}) â€¢ Order {inv.orderNumber} â€¢ Date {inv.invoiceDate}
+                    {inv.customerName} • Place of Supply: <strong>{inv.placeOfSupply}</strong> ({inv.interState ? 'IGST' : 'CGST + SGST'}) • Order{' '}
+                    <Link to={`/orders/${inv.salesOrderId}`} className="text-blue-600 hover:underline font-mono">
+                      {inv.orderNumber}
+                    </Link> • Date {inv.invoiceDate}
                   </div>
                 </div>
                 <div className="text-right text-xs space-y-0.5">
@@ -166,6 +176,12 @@ export default function InvoicesDispatchPage() {
               </div>
 
               <div className="flex flex-wrap gap-2 pt-1">
+                <Link
+                  to={`/invoices/${inv.id}`}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-50 text-xs font-medium text-slate-700"
+                >
+                  <Eye className="w-3.5 h-3.5" /> Details &amp; PDF Preview
+                </Link>
                 <button
                   onClick={() => downloadPdf(inv)}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-50 text-xs font-medium text-slate-700"
@@ -179,12 +195,20 @@ export default function InvoicesDispatchPage() {
                   <Share2 className="w-3.5 h-3.5" /> Share Summary
                 </button>
                 {isAdmin && !inv.dispatched && inv.status !== 'CANCELLED' && (
-                  <button
-                    onClick={() => handleDispatch(inv)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold"
-                  >
-                    <Truck className="w-3.5 h-3.5" /> Record Dispatch
-                  </button>
+                  <>
+                    <button
+                      onClick={() => handleDispatch(inv)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold"
+                    >
+                      <Truck className="w-3.5 h-3.5" /> Record Dispatch
+                    </button>
+                    <Link
+                      to="/dispatches"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-blue-300 text-blue-700 hover:bg-blue-50 text-xs font-medium"
+                    >
+                      Partial Dispatch
+                    </Link>
+                  </>
                 )}
                 {isAdmin && inv.status !== 'CANCELLED' && (
                   <button
