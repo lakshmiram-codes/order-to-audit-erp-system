@@ -14,6 +14,8 @@ public interface SalesOrderRepository extends JpaRepository<SalesOrder, Long> {
 
     Optional<SalesOrder> findByIdempotencyKey(String idempotencyKey);
 
+    Optional<SalesOrder> findBySalesmanIdAndIdempotencyKey(Long salesmanId, String idempotencyKey);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT so FROM SalesOrder so WHERE so.id = :id")
     Optional<SalesOrder> findWithLockById(@Param("id") Long id);

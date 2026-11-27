@@ -905,4 +905,297 @@ class Phase8SalesInvoiceDispatchIntegrationTest extends AbstractIntegrationTest 
                 .findFirst().orElseThrow();
         assertTrue(fgRec.reconciled());
     }
+
+    @Test
+    void auditFix1IdempotencyAuthorizationFix2DuplicateLineStockAndFix3CreditNotesAfterDispatch() throws Exception {
+        String adminToken = login("admin");
+        String salesmanAToken = login("salesman_a");
+        String salesmanBToken = login("salesman_b");
+        String auditorToken = login("auditor");
+        String suffix = UUID.randomUUID().toString().substring(0, 6).toUpperCase();
+
+        Long retailerAId = customerRepository.findByCode("CUST-RET-A").orElseThrow().getId();
+        Long distributorBId = customerRepository.findByCode("CUST-DIST-B").orElseThrow().getId();
+        Long salesmanAUserId = customerRepository.findById(retailerAId).orElseThrow().getAssignedSalesman().getId();
+
+        // Second customer assigned to Salesman A to test same-salesman different-customer idempotency conflict
+        long secondCustAId = objectMapper.readTree(mockMvc.perform(post("/api/customers")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "code", "CUST-A2-" + suffix, "name", "Retailer A2 " + suffix,
+                                "customerType", "RETAILER", "state", "Tamil Nadu", "stateCode", "33",
+                                "assignedSalesmanId", salesmanAUserId
+                        ))))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString())
+                .path("data").path("id").asLong();
+
+        // Create FG product with exact opening stock = 100 packets @ ₹50 (5% GST)
+        JsonNode prod = createProduct(adminToken, "P8-FIX-" + suffix, "Audit Fix Snack " + suffix, 50.0, 5.0);
+        long prodId = prod.path("id").asLong();
+        long packId = prod.path("packSizes").get(0).path("id").asLong();
+        long fgId = findFgItemId(adminToken, "Audit Fix Snack " + suffix);
+        mockMvc.perform(post("/api/inventory/opening-stock")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "inventoryItemId", fgId, "quantity", 100, "unitCode", "packet", "unitCost", 30
+                        ))))
+                .andExpect(status().isCreated());
+
+        // ------------------------------------------------------------------
+        // FIX 1: Idempotency authorization & user-scoping regression test
+        // ------------------------------------------------------------------
+        String sharedKey = "SEC-IDEMP-" + suffix;
+        long orderAId = objectMapper.readTree(mockMvc.perform(post("/api/sales/orders")
+                        .header("Authorization", "Bearer " + salesmanAToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "customerId", retailerAId,
+                                "idempotencyKey", sharedKey,
+                                "items", List.of(Map.of("productId", prodId, "packSizeId", packId, "quantity", 5))
+                        ))))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString()).path("data").path("id").asLong();
+
+        // Same user replaying own idempotencyKey for same customer succeeds and returns exact same order
+        long replayId = objectMapper.readTree(mockMvc.perform(post("/api/sales/orders")
+                        .header("Authorization", "Bearer " + salesmanAToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "customerId", retailerAId,
+                                "idempotencyKey", sharedKey,
+                                "items", List.of(Map.of("productId", prodId, "packSizeId", packId, "quantity", 5))
+                        ))))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString()).path("data").path("id").asLong();
+        assertEquals(orderAId, replayId);
+
+        // Unauthorized cross-user idempotency replay targeting Salesman A's customer -> 403 Forbidden
+        mockMvc.perform(post("/api/sales/orders")
+                        .header("Authorization", "Bearer " + salesmanBToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "customerId", retailerAId,
+                                "idempotencyKey", sharedKey,
+                                "items", List.of(Map.of("productId", prodId, "packSizeId", packId, "quantity", 5))
+                        ))))
+                .andExpect(status().isForbidden());
+
+        // Unauthorized cross-user idempotency replay targeting Salesman B's OWN customer -> 403 Forbidden (blocked!)
+        mockMvc.perform(post("/api/sales/orders")
+                        .header("Authorization", "Bearer " + salesmanBToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "customerId", distributorBId,
+                                "idempotencyKey", sharedKey,
+                                "items", List.of(Map.of("productId", prodId, "packSizeId", packId, "quantity", 5))
+                        ))))
+                .andExpect(status().isForbidden());
+
+        // Different authenticated user (ADMIN) replaying Salesman A's idempotencyKey -> 403 Forbidden
+        mockMvc.perform(post("/api/sales/orders")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "customerId", retailerAId,
+                                "idempotencyKey", sharedKey,
+                                "items", List.of(Map.of("productId", prodId, "packSizeId", packId, "quantity", 5))
+                        ))))
+                .andExpect(status().isForbidden());
+
+        // Same user reusing idempotencyKey for a different customer -> 409 Conflict
+        mockMvc.perform(post("/api/sales/orders")
+                        .header("Authorization", "Bearer " + salesmanAToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "customerId", secondCustAId,
+                                "idempotencyKey", sharedKey,
+                                "items", List.of(Map.of("productId", prodId, "packSizeId", packId, "quantity", 5))
+                        ))))
+                .andExpect(status().isConflict());
+
+        // ------------------------------------------------------------------
+        // FIX 2: Duplicate order-line quantities MUST aggregate (60 + 60 = 120 > 100)
+        // ------------------------------------------------------------------
+        String dupLinesBody = objectMapper.writeValueAsString(Map.of(
+                "customerId", retailerAId,
+                "items", List.of(
+                        Map.of("productId", prodId, "packSizeId", packId, "quantity", 60),
+                        Map.of("productId", prodId, "packSizeId", packId, "quantity", 60)
+                )
+        ));
+        JsonNode dupOrderNode = objectMapper.readTree(mockMvc.perform(post("/api/sales/orders")
+                        .header("Authorization", "Bearer " + salesmanAToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(dupLinesBody))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.stockSufficient").value(false))
+                .andExpect(jsonPath("$.data.stockChecks.length()").value(1))
+                .andExpect(jsonPath("$.data.stockChecks[0].requestedQty").value(120))
+                .andExpect(jsonPath("$.data.stockChecks[0].availableQty").value(100))
+                .andExpect(jsonPath("$.data.stockChecks[0].shortageQty").value(20))
+                .andExpect(jsonPath("$.data.stockChecks[0].sufficient").value(false))
+                .andReturn().getResponse().getContentAsString()).path("data");
+        long dupOrderId = dupOrderNode.path("id").asLong();
+
+        mockMvc.perform(get("/api/sales/orders/" + dupOrderId + "/availability")
+                        .header("Authorization", "Bearer " + auditorToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.allSufficient").value(false))
+                .andExpect(jsonPath("$.data.items[0].requestedQty").value(120))
+                .andExpect(jsonPath("$.data.items[0].availableQty").value(100))
+                .andExpect(jsonPath("$.data.items[0].shortageQty").value(20));
+
+        // Normal approval MUST fail with 409 and aggregated shortage = 20
+        mockMvc.perform(post("/api/sales/orders/" + dupOrderId + "/approve")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.data.requested").value(120))
+                .andExpect(jsonPath("$.data.available").value(100))
+                .andExpect(jsonPath("$.data.shortage").value(20));
+        assertEquals(OrderStatus.SUBMITTED, salesOrderRepository.findById(dupOrderId).orElseThrow().getStatus());
+
+        // Mixed explicit packSizeId + default packSizeId=null resolving to same FG item ALSO aggregates (60 + 60 = 120 > 100)
+        long mixedDupOrderId = objectMapper.readTree(mockMvc.perform(post("/api/sales/orders")
+                        .header("Authorization", "Bearer " + salesmanAToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "customerId", retailerAId,
+                                "items", List.of(
+                                        Map.of("productId", prodId, "packSizeId", packId, "quantity", 60),
+                                        Map.of("productId", prodId, "quantity", 60)
+                                )
+                        ))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.stockSufficient").value(false))
+                .andExpect(jsonPath("$.data.stockChecks[0].requestedQty").value(120))
+                .andReturn().getResponse().getContentAsString()).path("data").path("id").asLong();
+        mockMvc.perform(post("/api/sales/orders/" + mixedDupOrderId + "/approve")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.data.shortage").value(20));
+
+        // ------------------------------------------------------------------
+        // FIX 3: Partial and full credit notes after dispatch (safe business rule)
+        // ------------------------------------------------------------------
+        // Order A: 20 packets @ ₹50 + 5% TN GST = ₹1050.00 -> approve -> invoice -> full confirm dispatch (100 -> 80)
+        long dispFullOrderId = objectMapper.readTree(mockMvc.perform(post("/api/sales/orders")
+                        .header("Authorization", "Bearer " + salesmanAToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "customerId", retailerAId,
+                                "items", List.of(Map.of("productId", prodId, "packSizeId", packId, "quantity", 20))
+                        ))))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString()).path("data").path("id").asLong();
+        mockMvc.perform(post("/api/sales/orders/" + dispFullOrderId + "/approve").header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk());
+        long dispFullInvId = objectMapper.readTree(mockMvc.perform(post("/api/invoices/generate/" + dispFullOrderId)
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.grandTotal").value(1050.00))
+                .andReturn().getResponse().getContentAsString()).path("data").path("id").asLong();
+        long fullDispId = objectMapper.readTree(mockMvc.perform(post("/api/dispatches")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"invoiceId\":" + dispFullInvId + ",\"confirmImmediately\":true}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.status").value("CONFIRMED"))
+                .andReturn().getResponse().getContentAsString()).path("data").path("id").asLong();
+        assertEquals(0, new BigDecimal("80.0000").compareTo(stockBalanceRepository.findById(fgId).orElseThrow().getQuantityOnHand()));
+
+        // Partial credit note (₹150.00) on dispatched invoice: financial adjustment only, NO stock restored, fulfilment stays DISPATCHED
+        mockMvc.perform(post("/api/invoices/" + dispFullInvId + "/credit-note")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"amount\":150.00,\"reason\":\"Damaged in transit claim\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("POSTED"))
+                .andExpect(jsonPath("$.data.creditNoteAmount").value(150.00))
+                .andExpect(jsonPath("$.data.outstandingAmount").value(900.00))
+                .andExpect(jsonPath("$.data.fulfilmentStatus").value("DISPATCHED"))
+                .andExpect(jsonPath("$.data.dispatched").value(true));
+        assertEquals(0, new BigDecimal("80.0000").compareTo(stockBalanceRepository.findById(fgId).orElseThrow().getQuantityOnHand()));
+        assertEquals(OrderStatus.DISPATCHED, salesOrderRepository.findById(dispFullOrderId).orElseThrow().getStatus());
+
+        // Full remaining credit note (₹900.00) on dispatched invoice: marks invoice CANCELLED financially, NEVER silently restores stock!
+        mockMvc.perform(post("/api/invoices/" + dispFullInvId + "/credit-note")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"amount\":900.00,\"reason\":\"Commercial batch write-off without physical return\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("CANCELLED"))
+                .andExpect(jsonPath("$.data.creditNoteAmount").value(1050.00))
+                .andExpect(jsonPath("$.data.outstandingAmount").value(0.00))
+                .andExpect(jsonPath("$.data.fulfilmentStatus").value("DISPATCHED"))
+                .andExpect(jsonPath("$.data.dispatched").value(true));
+        assertEquals(0, new BigDecimal("80.0000").compareTo(stockBalanceRepository.findById(fgId).orElseThrow().getQuantityOnHand()));
+        assertEquals(OrderStatus.DISPATCHED, salesOrderRepository.findById(dispFullOrderId).orElseThrow().getStatus());
+        assertEquals("CONFIRMED", dispatchRepository.findById(fullDispId).orElseThrow().getStatus().name());
+        assertEquals(1, stockLedgerRepository.findBySourceDocOrderByIdAsc("INVOICE_DISPATCH", fullDispId).size());
+
+        // Further credit note on already cancelled invoice rejected (400)
+        mockMvc.perform(post("/api/invoices/" + dispFullInvId + "/credit-note")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"amount\":1.00,\"reason\":\"Duplicate\"}"))
+                .andExpect(status().isBadRequest());
+
+        // Partial dispatch (10 of 30) followed by full credit note cancellation -> stock stays 70, PARTIALLY_DISPATCHED preserved, remaining 20 dispatch blocked!
+        JsonNode partOrderNode = objectMapper.readTree(mockMvc.perform(post("/api/sales/orders")
+                        .header("Authorization", "Bearer " + salesmanAToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "customerId", retailerAId,
+                                "items", List.of(Map.of("productId", prodId, "packSizeId", packId, "quantity", 30))
+                        ))))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString()).path("data");
+        long partOrderId = partOrderNode.path("id").asLong();
+        long partOrderItemId = partOrderNode.path("items").get(0).path("id").asLong();
+        mockMvc.perform(post("/api/sales/orders/" + partOrderId + "/approve").header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk());
+        long partInvId = objectMapper.readTree(mockMvc.perform(post("/api/invoices/generate/" + partOrderId)
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.grandTotal").value(1575.00))
+                .andReturn().getResponse().getContentAsString()).path("data").path("id").asLong();
+
+        mockMvc.perform(post("/api/dispatches")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "invoiceId", partInvId,
+                                "confirmImmediately", true,
+                                "items", List.of(Map.of("salesOrderItemId", partOrderItemId, "quantity", 10))
+                        ))))
+                .andExpect(status().isCreated());
+        assertEquals(0, new BigDecimal("70.0000").compareTo(stockBalanceRepository.findById(fgId).orElseThrow().getQuantityOnHand()));
+
+        mockMvc.perform(post("/api/invoices/" + partInvId + "/credit-note")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"amount\":1575.00,\"reason\":\"Cancel remaining order & write off dispatched partial lot\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("CANCELLED"))
+                .andExpect(jsonPath("$.data.fulfilmentStatus").value("PARTIALLY_DISPATCHED"));
+        assertEquals(0, new BigDecimal("70.0000").compareTo(stockBalanceRepository.findById(fgId).orElseThrow().getQuantityOnHand()));
+        assertEquals(OrderStatus.PARTIALLY_DISPATCHED, salesOrderRepository.findById(partOrderId).orElseThrow().getStatus());
+
+        // Dispatch of remaining 20 packets MUST be rejected after full credit note cancellation
+        mockMvc.perform(post("/api/dispatches")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "invoiceId", partInvId,
+                                "confirmImmediately", true,
+                                "items", List.of(Map.of("salesOrderItemId", partOrderItemId, "quantity", 20))
+                        ))))
+                .andExpect(status().isBadRequest());
+
+        // Balance vs ledger reconciliation stays exact across all operations
+        var rec = inventoryService.reconcileStock().stream()
+                .filter(r -> r.inventoryItemId().equals(fgId))
+                .findFirst().orElseThrow();
+        assertTrue(rec.reconciled());
+    }
 }

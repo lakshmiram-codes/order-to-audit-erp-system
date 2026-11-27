@@ -213,7 +213,9 @@ export default function OrdersPage() {
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {order.items.map((item) => {
-                      const check = order.stockChecks.find((c) => c.productId === item.productId);
+                      const check = order.stockChecks.find(
+                        (c) => c.productId === item.productId && (c.packSizeId ?? null) === (item.packSizeId ?? null)
+                      );
                       return (
                         <tr key={item.id}>
                           <td className="px-3 py-2 font-medium text-slate-900">

@@ -4,8 +4,11 @@ import com.factory.orderaudit.audit.AuditService;
 import com.factory.orderaudit.customer.Customer;
 import com.factory.orderaudit.customer.CustomerRepository;
 import com.factory.orderaudit.exception.BusinessException;
+import com.factory.orderaudit.exception.ConflictException;
 import com.factory.orderaudit.exception.InsufficientStockException;
 import com.factory.orderaudit.exception.ResourceNotFoundException;
+import com.factory.orderaudit.inventory.InventoryItem;
+import com.factory.orderaudit.inventory.InventoryItemRepository;
 import com.factory.orderaudit.inventory.InventoryService;
 import com.factory.orderaudit.invoice.GstCalculationService;
 import com.factory.orderaudit.pricing.PricingService;
@@ -28,7 +31,9 @@ import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static com.factory.orderaudit.sales.SalesDtos.*;
@@ -41,6 +46,7 @@ public class SalesOrderService {
     private final CustomerRepository customerRepository;
     private final ProductRepository productRepository;
     private final ProductPackSizeRepository packSizeRepository;
+    private final InventoryItemRepository inventoryItemRepository;
     private final PricingService pricingService;
     private final UnitConversionService unitConversionService;
     private final InventoryService inventoryService;
@@ -50,13 +56,6 @@ public class SalesOrderService {
 
     @Transactional
     public SalesOrderDto createOrder(CreateOrderRequest req) {
-        if (req.idempotencyKey() != null && !req.idempotencyKey().isBlank()) {
-            var existing = orderRepository.findByIdempotencyKey(req.idempotencyKey().trim());
-            if (existing.isPresent()) {
-                return toDto(orderRepository.findDetailedById(existing.get().getId()).orElse(existing.get()));
-            }
-        }
-
         User currentUser = userService.getCurrentUser();
         Customer customer = customerRepository.findById(req.customerId())
                 .orElseThrow(() -> new ResourceNotFoundException("Customer not found: " + req.customerId()));
@@ -68,6 +67,23 @@ public class SalesOrderService {
         if (isSalesmanOnly && (customer.getAssignedSalesman() == null
                 || !customer.getAssignedSalesman().getId().equals(currentUser.getId()))) {
             throw new AccessDeniedException("Salesman can only create orders for assigned customers");
+        }
+
+        String normalizedKey = (req.idempotencyKey() != null && !req.idempotencyKey().isBlank())
+                ? req.idempotencyKey().trim()
+                : null;
+        if (normalizedKey != null) {
+            var ownExisting = orderRepository.findBySalesmanIdAndIdempotencyKey(currentUser.getId(), normalizedKey);
+            if (ownExisting.isPresent()) {
+                SalesOrder existingOrder = ownExisting.get();
+                if (!existingOrder.getCustomer().getId().equals(customer.getId())) {
+                    throw new ConflictException("Idempotency key already used for a different customer");
+                }
+                return toDto(orderRepository.findDetailedById(existingOrder.getId()).orElse(existingOrder));
+            }
+            if (orderRepository.findByIdempotencyKey(normalizedKey).isPresent()) {
+                throw new AccessDeniedException("Access denied: idempotency key belongs to another user");
+            }
         }
 
         LocalDate orderDate = req.orderDate() != null ? req.orderDate() : LocalDate.now();
@@ -90,8 +106,8 @@ public class SalesOrderService {
             order.setSubmittedBy(currentUser);
             order.setSubmittedAt(now);
         }
-        if (req.idempotencyKey() != null && !req.idempotencyKey().isBlank()) {
-            order.setIdempotencyKey(req.idempotencyKey().trim());
+        if (normalizedKey != null) {
+            order.setIdempotencyKey(normalizedKey);
         }
 
         // Security rule: never trust frontend-supplied selling price on order creation
@@ -400,18 +416,45 @@ public class SalesOrderService {
     }
 
     private List<StockCheckDto> computeStockChecks(SalesOrder order) {
-        List<StockCheckDto> checks = new ArrayList<>();
+        // Aggregate quantities by finished-goods inventory bucket (product + pack size)
+        // so split/duplicate order lines cannot bypass total stock availability checks.
+        record AggregatedStockDemand(Long productId, Long packSizeId, String label, BigDecimal requestedTotal) {}
+
+        Map<String, AggregatedStockDemand> demandByKey = new LinkedHashMap<>();
         for (SalesOrderItem item : order.getItems()) {
+            Long productId = item.getProduct().getId();
             Long packSizeId = item.getPackSize() != null ? item.getPackSize().getId() : null;
-            BigDecimal available = inventoryService.getAvailableStockForPackSize(item.getProduct().getId(), packSizeId);
-            BigDecimal requested = item.getRemainingQuantity();
+            Long fgInventoryId = inventoryItemRepository.resolveFinishedGoodItem(productId, packSizeId)
+                    .map(InventoryItem::getId)
+                    .orElse(null);
+            String key = fgInventoryId != null
+                    ? "FG:" + fgInventoryId
+                    : "P:" + productId + ":PS:" + (packSizeId != null ? packSizeId : "DEFAULT");
+
+            String label = item.getProduct().getName() + (item.getPackLabel() != null ? " (" + item.getPackLabel() + ")" : "");
+            BigDecimal lineRemaining = item.getRemainingQuantity();
+            demandByKey.merge(
+                    key,
+                    new AggregatedStockDemand(productId, packSizeId, label, lineRemaining),
+                    (prev, next) -> new AggregatedStockDemand(
+                            prev.productId(),
+                            prev.packSizeId(),
+                            prev.label(),
+                            prev.requestedTotal().add(next.requestedTotal())
+                    )
+            );
+        }
+
+        List<StockCheckDto> checks = new ArrayList<>(demandByKey.size());
+        for (AggregatedStockDemand demand : demandByKey.values()) {
+            BigDecimal available = inventoryService.getAvailableStockForPackSize(demand.productId(), demand.packSizeId());
+            BigDecimal requested = demand.requestedTotal();
             boolean sufficient = available.compareTo(requested) >= 0;
             BigDecimal shortage = sufficient ? BigDecimal.ZERO : requested.subtract(available);
-            String label = item.getProduct().getName() + (item.getPackLabel() != null ? " (" + item.getPackLabel() + ")" : "");
             checks.add(new StockCheckDto(
-                    item.getProduct().getId(),
-                    packSizeId,
-                    label,
+                    demand.productId(),
+                    demand.packSizeId(),
+                    demand.label(),
                     requested,
                     available,
                     shortage,

@@ -21,6 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -151,12 +152,28 @@ public class InvoiceService {
         return dispatchService.createAndConfirmFullDispatchForInvoice(invoiceId, req);
     }
 
+    /**
+     * Issues a partial or full credit note against a posted invoice.
+     *
+     * <p>Safe business rule when goods have already been dispatched:
+     * <ul>
+     *   <li>Partial and full credit notes act strictly as financial reversals/adjustments and NEVER silently
+     *       restore finished-goods inventory without a dedicated physical goods-return workflow.</li>
+     *   <li>Confirmed dispatch history, stock ledger DISPATCH entries, and invoice/order fulfilment status
+     *       ({@code DISPATCHED} / {@code PARTIALLY_DISPATCHED}) remain intact.</li>
+     *   <li>A full credit note marks {@code invoice.status = CANCELLED} (and blocks any remaining undispatched
+     *       items from being dispatched), while only pre-dispatch full cancellations mark
+     *       {@code invoice.fulfilmentStatus = "CANCELLED"} and {@code salesOrder.status = CANCELLED}.</li>
+     * </ul>
+     */
     @Transactional
     public InvoiceDto cancelWithCreditNote(Long invoiceId, CreateCreditNoteRequest req) {
         User currentUser = userService.getCurrentUser();
         Invoice locked = invoiceRepository.findWithLockById(invoiceId)
                 .orElseThrow(() -> new ResourceNotFoundException("Invoice not found: " + invoiceId));
         Invoice invoice = invoiceRepository.findDetailedById(locked.getId()).orElse(locked);
+        SalesOrder lockedOrder = salesOrderRepository.findWithLockById(invoice.getSalesOrder().getId())
+                .orElseThrow(() -> new ResourceNotFoundException("Sales order not found for invoice"));
 
         if (invoice.getStatus() == InvoiceStatus.CANCELLED) {
             throw new BusinessException("Invoice is already cancelled");
@@ -167,6 +184,9 @@ public class InvoiceService {
         if (req.amount().compareTo(remainingCreditable) > 0) {
             throw new BusinessException("Credit note amount exceeds remaining invoice value (" + remainingCreditable + ")");
         }
+
+        boolean hasConfirmedDispatch = dispatchRepository.existsByInvoiceIdAndStatus(
+                invoice.getId(), DispatchStatus.CONFIRMED);
 
         String cnNumber = "CN-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
         CreditNote cn = new CreditNote();
@@ -182,13 +202,28 @@ public class InvoiceService {
         boolean cancelled = invoice.getCreditNoteAmount().compareTo(invoice.getGrandTotal()) >= 0;
         if (cancelled) {
             invoice.setStatus(InvoiceStatus.CANCELLED);
-            invoice.setFulfilmentStatus("CANCELLED");
+            if (!hasConfirmedDispatch) {
+                invoice.setFulfilmentStatus("CANCELLED");
+                if (lockedOrder.getStatus() == OrderStatus.INVOICED) {
+                    OffsetDateTime now = OffsetDateTime.now();
+                    lockedOrder.setStatus(OrderStatus.CANCELLED);
+                    lockedOrder.setCancelledBy(currentUser);
+                    lockedOrder.setCancelledAt(now);
+                    lockedOrder.setCancellationReason(
+                            "Invoice " + invoice.getInvoiceNumber() + " cancelled via credit note: " + req.reason().trim());
+                    lockedOrder.setUpdatedAt(now);
+                    salesOrderRepository.save(lockedOrder);
+                }
+            }
         }
         Invoice saved = invoiceRepository.save(invoice);
 
+        String dispatchNote = hasConfirmedDispatch
+                ? " [goods already dispatched; financial reversal only, stock unchanged]"
+                : " [pre-dispatch reversal]";
         auditService.log("INVOICE", saved.getId(), cancelled ? "INVOICE_CANCELLED" : "CREDIT_NOTE_CREATED",
                 cnNumber + " ₹" + cn.getAmount() + " against " + saved.getInvoiceNumber()
-                        + " by " + currentUser.getUsername() + " reason: " + req.reason().trim());
+                        + " by " + currentUser.getUsername() + dispatchNote + " reason: " + req.reason().trim());
         return toDto(saved);
     }
 

@@ -231,13 +231,18 @@ public class DispatchService {
             soi.setDispatchedQuantity(soi.getDispatchedQuantity().add(di.getQuantity()));
         }
 
-        List<StockLedger> ledgers = stockLedgerRepository.findBySourceDocOrderByIdAsc("INVOICE_DISPATCH", dispatch.getId());
+        Map<Long, Deque<Long>> ledgerIdsByFgItem = new HashMap<>();
+        for (StockLedger sl : stockLedgerRepository.findBySourceDocOrderByIdAsc("INVOICE_DISPATCH", dispatch.getId())) {
+            ledgerIdsByFgItem.computeIfAbsent(sl.getInventoryItem().getId(), k -> new ArrayDeque<>()).add(sl.getId());
+        }
         for (DispatchItem di : dispatch.getItems()) {
             Long expectedFgId = fgItemIdByDispatchItemId.get(di.getId());
-            ledgers.stream()
-                    .filter(l -> expectedFgId != null && l.getInventoryItem().getId().equals(expectedFgId))
-                    .reduce((first, second) -> second)
-                    .ifPresent(l -> di.setStockLedgerId(l.getId()));
+            if (expectedFgId != null) {
+                Deque<Long> queue = ledgerIdsByFgItem.get(expectedFgId);
+                if (queue != null && !queue.isEmpty()) {
+                    di.setStockLedgerId(queue.pollFirst());
+                }
+            }
         }
 
         boolean allDispatched = order.getItems().stream()
